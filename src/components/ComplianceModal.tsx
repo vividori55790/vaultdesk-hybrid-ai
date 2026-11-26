@@ -79,7 +79,10 @@ export function ComplianceModal(props: ComplianceModalProps): React.JSX.Element 
               triage and Firebase AI Logic (Google AI Gemini Developer API) for explicit user-approved
               cloud escalation. Every output displays an <code>AI-Generated</code> source badge (
               <code>on_device</code> vs <code>in_cloud</code> vs <code>local_deterministic_only</code>)
-              and embeds machine-readable provenance metadata in exported audit reports.
+              and embeds machine-readable provenance metadata in exported audit reports. Under
+              Google&apos;s Unpaid Gemini API Terms (free tier outside EEA/UK/CH), escalated cloud
+              inputs may be reviewed or used to improve Google products—never escalate unredacted
+              personal data.
             </p>
           </div>
 

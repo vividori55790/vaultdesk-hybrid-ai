@@ -51,7 +51,7 @@ Firebase AI Logic's hybrid inference model made this exact privacy boundary poss
 ---
 
 ## 4. Demo video URL
-- **Allowed platforms**: YouTube or Vimeo (Public or Unlisted, no password, **<= 3 min**, English or English subtitles)
+- **Allowed platforms**: YouTube (**Public** — required by Official Rules §6, no password, **<= 3 min**, English or English subtitles, no third-party logos/trademarks or copyrighted music)
 - **URL**: `TBD_YOUTUBE_URL`
 
 ---

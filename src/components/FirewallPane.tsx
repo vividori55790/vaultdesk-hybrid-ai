@@ -289,6 +289,12 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
           </span>
         </div>
 
+        <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-200">
+          <strong>Gemini Unpaid Tier Notice:</strong> Under Google&apos;s Unpaid Gemini API Terms
+          (outside EEA/UK/CH), escalated cloud prompts may be used for product improvement. Verify
+          that all sensitive identifiers are redacted above before approving cloud escalation.
+        </p>
+
         <button
           type="button"
           disabled={!canEscalate}

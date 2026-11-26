@@ -179,7 +179,7 @@ export async function initializeOnDeviceModel(
       makeError(
         'NANO_UNAVAILABLE',
         'Chrome Built-in AI Prompt API (LanguageModel) is not available in this browser.',
-        'Use Chrome Desktop v139+ with #prompt-api-for-gemini-nano-multimodal-input enabled, or proceed with Deterministic Local Firewall + Cloud Escalation.',
+        'Use Chrome Desktop v139+ with "Gemma 4 for Built-in AI" / #prompt-api-for-gemini-nano-multimodal-input enabled in chrome://flags, or proceed with Deterministic Local Firewall + Cloud Escalation.',
         false,
       ),
     );

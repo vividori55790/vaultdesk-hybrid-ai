@@ -137,8 +137,14 @@ export async function runWithTimeout<T>(
     }, timeoutMs);
   });
 
+  const opPromise = operation(controller.signal);
+  // Prevent unhandled promise rejection if timeoutPromise settles before opPromise rejects.
+  opPromise.catch((lateRejection: unknown) => {
+    void lateRejection;
+  });
+
   try {
-    const value = await Promise.race([operation(controller.signal), timeoutPromise]);
+    const value = await Promise.race([opPromise, timeoutPromise]);
     return ok(value);
   } catch (caught: unknown) {
     return err(
