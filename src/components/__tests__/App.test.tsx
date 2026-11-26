@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import App from '../../App';
 
 describe('VaultDesk Workbench UI & Compliance Integration', () => {
-  it('renders guided quick-start, live AI pipeline bar, and executes full local flow with 0B PII leak', async () => {
+  it('renders guided quick-start, live AI pipeline bar, and executes 1-screen-1-focus stepper flow with 0B PII leak', async () => {
     render(<App />);
 
     expect(
@@ -16,25 +16,40 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
       screen.getByText(/Analyze sensitive documents with AI — without leaking private data/i),
     ).toBeInTheDocument();
 
-    // Load Freelance Contract sample from guided Quick Start
+    // Load Freelance Contract sample from guided Quick Start -> opens Step 1 (Document)
     fireEvent.click(screen.getByRole('button', { name: /Freelance Contract/i }));
 
-    await waitFor(() => {
-      expect(screen.getByText(/redaction\(s\) active/i)).toBeInTheDocument();
-    });
+    expect(screen.getByRole('tab', { name: /1\. Document/i })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    // Switch to Step 2 (Firewall & X-Ray) via the focus stepper tab
+    fireEvent.click(screen.getByRole('tab', { name: /2\. Firewall & X-Ray/i }));
+
+    expect(screen.getByText(/redaction\(s\) active/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Privacy Boundary Indicator/i)).toBeInTheDocument();
 
     // Apply manual redaction override via suggested chip and verify Side-by-Side Diff view
     fireEvent.click(screen.getByRole('button', { name: /Mask "Project Borealis"/i }));
     expect(screen.getAllByText(/\[CUSTOM_1\]/).length).toBeGreaterThan(0);
 
+    // Verify tactile inline redaction bar is interactive
+    const customBars = screen.getAllByRole('button', { name: /Toggle redaction for \[CUSTOM_1\]/i });
+    expect(customBars.length).toBeGreaterThan(0);
+
     fireEvent.click(screen.getByRole('button', { name: /Side-by-Side/i }));
     expect(screen.getByText(/Local Raw \(Stays in Browser\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Sanitized Outbound \(0 B Raw PII\)/i)).toBeInTheDocument();
 
-    // Run local triage and confirm Live AI Pipeline Trace renders clearly
+    // Run local triage and confirm auto-advance to Step 3 (AI Audit) + Live AI Pipeline Trace
     fireEvent.click(screen.getByRole('button', { name: /Run Local Redact & Triage/i }));
 
     await waitFor(() => {
+      expect(screen.getByRole('tab', { name: /3\. AI Audit/i })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
       expect(
         screen.getByRole('heading', { name: /Contract \/ Legal Agreement/i }),
       ).toBeInTheDocument();
@@ -47,7 +62,7 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
     expect(
       screen.getByText(/Analyze sensitive documents with AI — without leaking private data/i),
     ).toBeInTheDocument();
-  });
+  }, 15000);
 
   it('loads synthetic Receipt PNG from quick-start and passes local magic-byte validation', async () => {
     render(<App />);
@@ -64,9 +79,19 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
     });
   });
 
-  it('opens AI setup guide and Privacy & AI Transparency modal', async () => {
+  it('opens AI setup guide, toggles in-memory studio audio mute, and opens Privacy & AI Transparency modal', async () => {
     render(<App />);
     await screen.findByText(/App Check: Needs \.env/i);
+
+    const soundBtn = screen.getByRole('button', { name: /Sound On/i });
+    expect(soundBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(soundBtn);
+    expect(screen.getByRole('button', { name: /Muted/i })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /Muted/i }));
+    expect(screen.getByRole('button', { name: /Sound On/i })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /How to enable Live AI engines/i }));
     expect(screen.getByText(/Gemma 4 for Built-in AI/i)).toBeInTheDocument();

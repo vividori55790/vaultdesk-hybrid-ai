@@ -45,24 +45,24 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       return (
         <div
           role="alert"
-          className="mx-auto my-12 max-w-xl rounded-2xl border border-rose-500/40 bg-slate-900/90 p-6 text-slate-100 shadow-2xl"
+          className="mx-auto my-12 max-w-xl rounded-2xl border border-[#FDA4AF] bg-[#FFFFFF] p-6 text-[#14161B] shadow-xl"
         >
           <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-rose-400" aria-hidden="true" />
+            <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-[#BE123C]" aria-hidden="true" />
             <div className="space-y-3">
-              <h2 className="text-lg font-semibold text-white">
+              <h2 className="text-lg font-semibold text-[#14161B]">
                 VaultDesk encountered a recoverable interface error
               </h2>
-              <p className="text-sm text-slate-300">
+              <p className="text-sm text-[#4B505C]">
                 Your session remains in-memory only and no data was persisted externally.
               </p>
-              <p className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-rose-300">
+              <p className="rounded-lg border border-[#FECDD3] bg-[#FFF1F2] px-3 py-2 font-mono text-xs text-[#9F1239]">
                 {this.state.safeMessage}
               </p>
               <button
                 type="button"
                 onClick={this.handleRecover}
-                className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#047857] px-4 text-sm font-semibold text-[#FFFFFF] transition-colors duration-200 ease-editorial hover:bg-[#065F46]"
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
                 Reset Workspace &amp; Recover
