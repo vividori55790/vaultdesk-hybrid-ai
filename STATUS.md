@@ -19,8 +19,8 @@
 ## 2. Machine-Verified Integrity Stamp (자동 검증 — 에이전트 임의 수정 금지)
 <!-- MACHINE_INTEGRITY_START -->
 - **Integrity Verdict**: **PASS (READY FOR HQ ANTI-SLOP AUDIT & GATE 3)**
-- **Last Machine Check**: `2026-11-26 17:51:28 KST`
-- **Git State**: HEAD=`e1882f2` | Uncommitted non-STATUS files=`0`
+- **Last Machine Check**: `2026-11-26 18:21:46 KST`
+- **Git State**: HEAD=`a935c3f` | Uncommitted non-STATUS files=`0`
 - **Compliance Gate**: PASS (PASS (`COMPLIANCE.md` verified, 0 blocking issues))
 - **Static Quality (Verifiable Language & Exceptions)**: PASS (strict types, 0 any/@ts-ignore/empty-catch)
 - **Deliverables**: `COMPLIANCE.md` [PASS] | `SPEC.md` [PASS] | `STATUS.md` [PASS] | `SUBMISSION.md` [PASS] | `DEMO_SCRIPT.md` [PASS] | `LICENSE` [PASS] | `PRIVACY.md` [PASS] | `.github/workflows/ci.yml` [PASS]
@@ -39,6 +39,11 @@
 
 [SUCCESS] All VaultDesk rules, SDK, and compliance audits passed.
 
+[33mnode_modules/zod/v4/core/util.js (400:0): A comment
+
+"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
+
+in "node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
 [33mnode_modules/zod/v4/core/regexes.js (74:0): A comment
 
 "/** Anchors a pattern source. The interpolation lives here rather than at the call site because
@@ -46,11 +51,6 @@
  * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
 
 in "node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
-[33mnode_modules/zod/v4/core/util.js (400:0): A comment
-
-"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
-
-in "node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
 ```
 </details>
 <!-- MACHINE_INTEGRITY_END -->

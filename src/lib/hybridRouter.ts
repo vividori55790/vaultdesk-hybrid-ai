@@ -154,36 +154,73 @@ export async function probeOnDeviceNanoAvailability(
     return 'unsupported_browser';
   }
   try {
-    const expectedInputs: Array<{ type: 'text' | 'image'; languages?: string[] }> = includeImage
-      ? [{ type: 'text', languages: ['en'] }, { type: 'image' }]
-      : [{ type: 'text', languages: ['en'] }];
-    const state = await api.availability({ expectedInputs });
-    return state;
+    if (includeImage) {
+      return await api.availability({
+        expectedInputs: [{ type: 'text', languages: ['en'] }, { type: 'image' }],
+      });
+    }
+    const textState = await api.availability({
+      expectedInputs: [{ type: 'text', languages: ['en'] }],
+    });
+    if (textState !== 'unavailable') {
+      return textState;
+    }
+    // Some Chrome builds (e.g. Gemma 4 experimental) return availability only on bare availability()
+    return await api.availability();
   } catch (caught: unknown) {
-    const msg = caught instanceof Error ? sanitizeErrorText(caught.message) : 'Probe error';
-    console.info('[VaultDesk Nano availability probe]', msg);
-    return 'unavailable';
+    try {
+      return await api.availability();
+    } catch (bareCaught: unknown) {
+      const msg =
+        bareCaught instanceof Error
+          ? sanitizeErrorText(bareCaught.message)
+          : caught instanceof Error
+            ? sanitizeErrorText(caught.message)
+            : 'Probe error';
+      console.info('[VaultDesk Nano availability probe]', msg);
+      return 'unavailable';
+    }
   }
 }
 
 /**
- * Triggers Chrome Gemini Nano download/warmup using user activation (button click).
+ * Triggers Chrome Gemini Nano / Gemma 4 download/warmup using user activation (button click).
  */
 export async function initializeOnDeviceModel(
   runtime: FirebaseRuntime,
   onProgress: (pct: number) => void,
 ): Promise<Result<NanoAvailabilityState, AppError>> {
-  const availability = await probeOnDeviceNanoAvailability(true);
-  if (availability === 'unsupported_browser') {
+  const textAvailability = await probeOnDeviceNanoAvailability(false);
+  if (textAvailability === 'unsupported_browser') {
     return err(
       makeError(
         'NANO_UNAVAILABLE',
-        'Chrome Built-in AI Prompt API (LanguageModel) is not available in this browser.',
-        'Use Chrome Desktop v139+ with "Gemma 4 for Built-in AI" / #prompt-api-for-gemini-nano-multimodal-input enabled in chrome://flags, or proceed with Deterministic Local Firewall + Cloud Escalation.',
+        'Chrome Built-in AI Prompt API (window.LanguageModel) is not exposed in this browser.',
+        'In chrome://flags, enable BOTH #prompt-api-for-gemini-nano-multimodal-input (or #prompt-api-for-gemini-nano) AND #gemma4-for-built-in-ai AND set #optimization-guide-on-device-model to "Enabled BypassPerfRequirement", then relaunch Chrome.',
         false,
       ),
     );
   }
+  if (textAvailability === 'unavailable') {
+    return err(
+      makeError(
+        'NANO_UNAVAILABLE',
+        'window.LanguageModel is exposed, but Chrome reported the on-device model as "unavailable".',
+        'Set chrome://flags/#optimization-guide-on-device-model to "Enabled BypassPerfRequirement", relaunch Chrome, ensure >=22 GB free disk space, and check chrome://on-device-internals.',
+        true,
+      ),
+    );
+  }
+
+  const imageAvailability = await probeOnDeviceNanoAvailability(true);
+  const supportsImage =
+    imageAvailability === 'available' ||
+    imageAvailability === 'downloadable' ||
+    imageAvailability === 'downloading';
+
+  const expectedInputs: Array<{ type: 'text' | 'image'; languages?: string[] }> = supportsImage
+    ? [{ type: 'text', languages: ['en'] }, { type: 'image' }]
+    : [{ type: 'text', languages: ['en'] }];
 
   try {
     if (runtime.ai !== null) {
@@ -191,7 +228,7 @@ export async function initializeOnDeviceModel(
         mode: InferenceMode.PREFER_ON_DEVICE,
         onDeviceParams: {
           createOptions: {
-            expectedInputs: [{ type: 'text', languages: ['en'] }, { type: 'image' }],
+            expectedInputs,
             expectedOutputs: [{ type: 'text', languages: ['en'] }],
           },
         },
@@ -200,7 +237,7 @@ export async function initializeOnDeviceModel(
         const clamped = Math.max(0, Math.min(100, Math.round(progressValue * 100)));
         onProgress(clamped);
       });
-      const updated = await probeOnDeviceNanoAvailability(true);
+      const updated = await probeOnDeviceNanoAvailability(false);
       return ok(updated);
     }
 
@@ -215,26 +252,40 @@ export async function initializeOnDeviceModel(
         ),
       );
     }
-    const session = await api.create({
-      expectedInputs: [{ type: 'text', languages: ['en'] }, { type: 'image' }],
-      expectedOutputs: [{ type: 'text', languages: ['en'] }],
-      monitor(m) {
-        m.addEventListener('downloadprogress', (event) => {
-          const clamped = Math.max(0, Math.min(100, Math.round(event.loaded * 100)));
-          onProgress(clamped);
-        });
-      },
-    });
+
+    const monitorHandler = (m: {
+      addEventListener(
+        type: 'downloadprogress',
+        listener: (event: { readonly loaded: number }) => void,
+      ): void;
+    }): void => {
+      m.addEventListener('downloadprogress', (event) => {
+        const clamped = Math.max(0, Math.min(100, Math.round(event.loaded * 100)));
+        onProgress(clamped);
+      });
+    };
+
+    let session: ChromeLanguageModelSession;
+    try {
+      session = await api.create({
+        expectedInputs,
+        expectedOutputs: [{ type: 'text', languages: ['en'] }],
+        monitor: monitorHandler,
+      });
+    } catch {
+      // Fallback to bare create() for Chrome builds that reject explicit expectedInputs/Outputs
+      session = await api.create({ monitor: monitorHandler });
+    }
     session.destroy?.();
-    const updated = await probeOnDeviceNanoAvailability(true);
+    const updated = await probeOnDeviceNanoAvailability(false);
     return ok(updated);
   } catch (caught: unknown) {
     const msg = caught instanceof Error ? sanitizeErrorText(caught.message) : 'Initialization failed';
     return err(
       makeError(
         'NANO_UNAVAILABLE',
-        `Unable to initialize on-device Gemini Nano: ${msg}`,
-        'Ensure Chrome Desktop v139+ flags are enabled and sufficient disk space is free.',
+        `Unable to initialize on-device model: ${msg}`,
+        'Enable #optimization-guide-on-device-model ("Enabled BypassPerfRequirement") + #prompt-api-for-gemini-nano-multimodal-input + #gemma4-for-built-in-ai, relaunch Chrome, and inspect chrome://on-device-internals.',
         true,
       ),
     );
@@ -303,14 +354,19 @@ export async function runLocalTriage(
     tokenCap,
   );
   const promptText = buildLocalTriagePrompt(trimmed.text, hasImage);
-  const nanoState = await probeOnDeviceNanoAvailability(hasImage);
+  const textNanoState = await probeOnDeviceNanoAvailability(false);
+  const imageNanoState = hasImage ? await probeOnDeviceNanoAvailability(true) : textNanoState;
+  const nanoReadyForText = textNanoState === 'available' || textNanoState === 'downloadable';
+  const nanoReadyForImage =
+    hasImage && (imageNanoState === 'available' || imageNanoState === 'downloadable');
+  const nanoState = hasImage && nanoReadyForImage ? imageNanoState : textNanoState;
   const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
 
   // Path 1: Firebase AI Logic (`PREFER_ON_DEVICE` for text, `ONLY_ON_DEVICE` when an image is attached
   // so an image can NEVER silently fall back to cloud if on-device inference throws at runtime).
   const canUseFirebaseHybrid =
     params.runtime.ai !== null &&
-    (nanoState === 'available' || (params.allowCloudFallback && isOnline && !hasImage));
+    (nanoReadyForText || (params.allowCloudFallback && isOnline && !hasImage));
 
   if (canUseFirebaseHybrid && params.runtime.ai !== null) {
     const ai: AI = params.runtime.ai;
@@ -394,38 +450,54 @@ export async function runLocalTriage(
     }
   }
 
-  // Path 2: Direct Chrome Built-in AI (`LanguageModel`) when Firebase `.env` is unconfigured & Nano is available
-  if (nanoState === 'available') {
+  // Path 2: Direct Chrome Built-in AI (`LanguageModel`) when Firebase `.env` is unconfigured & Nano/Gemma 4 is ready or downloadable
+  if (nanoReadyForText || nanoState === 'available') {
     const chromeApi = getChromeLanguageModelApi();
     if (chromeApi !== null) {
       const directResult = await runWithTimeout(async (sig) => {
-        const session = await chromeApi.create({
-          expectedInputs: hasImage
-            ? [{ type: 'text', languages: ['en'] }, { type: 'image' }]
-            : [{ type: 'text', languages: ['en'] }],
-          expectedOutputs: [{ type: 'text', languages: ['en'] }],
-          signal: sig,
-        });
+        let session: ChromeLanguageModelSession;
         try {
-          if (params.image !== null) {
-            const blob = base64ToBlob(params.image.base64Data, params.image.mimeType);
-            return await session.prompt(
-              [
-                {
-                  role: 'user',
-                  content: [
-                    { type: 'text', value: promptText },
-                    { type: 'image', value: blob },
-                  ],
-                },
-              ],
-              { responseConstraint: LOCAL_TRIAGE_JSON_SCHEMA, signal: sig },
-            );
-          }
-          return await session.prompt(promptText, {
-            responseConstraint: LOCAL_TRIAGE_JSON_SCHEMA,
+          session = await chromeApi.create({
+            expectedInputs:
+              params.image !== null && nanoReadyForImage
+                ? [{ type: 'text', languages: ['en'] }, { type: 'image' }]
+                : [{ type: 'text', languages: ['en'] }],
+            expectedOutputs: [{ type: 'text', languages: ['en'] }],
             signal: sig,
           });
+        } catch {
+          session = await chromeApi.create({ signal: sig });
+        }
+        try {
+          if (params.image !== null && nanoReadyForImage) {
+            const blob = base64ToBlob(params.image.base64Data, params.image.mimeType);
+            const multimodalInput = [
+              {
+                role: 'user' as const,
+                content: [
+                  { type: 'text' as const, value: promptText },
+                  { type: 'image' as const, value: blob },
+                ],
+              },
+            ];
+            try {
+              return await session.prompt(multimodalInput, {
+                responseConstraint: LOCAL_TRIAGE_JSON_SCHEMA,
+                signal: sig,
+              });
+            } catch {
+              return await session.prompt(multimodalInput, { signal: sig });
+            }
+          }
+          try {
+            return await session.prompt(promptText, {
+              responseConstraint: LOCAL_TRIAGE_JSON_SCHEMA,
+              signal: sig,
+            });
+          } catch {
+            // Some Chrome Built-in AI builds reject JSON Schema responseConstraint — retry plain JSON prompt
+            return await session.prompt(promptText, { signal: sig });
+          }
         } finally {
           session.destroy?.();
         }
@@ -437,15 +509,16 @@ export async function runLocalTriage(
           return ok({
             output: parsed.data,
             inferenceSource: 'on_device',
-            modelName: 'Chrome Gemini Nano (Prompt API On-Device)',
+            modelName: 'Chrome Built-in AI (On-Device Prompt API)',
             latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
             truncatedForTokenBudget: trimmed.truncated,
-            imageAnalyzedOnDevice: hasImage,
+            imageAnalyzedOnDevice: params.image !== null && nanoReadyForImage,
             aiGenerated: true,
             generatedAtIso: new Date().toISOString(),
             disclaimer: NON_ADVICE_DISCLAIMER,
           });
         }
+        console.info('[VaultDesk Chrome Direct Prompt API schema fallback]', parsed.error.message);
       }
     }
   }

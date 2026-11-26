@@ -106,8 +106,7 @@ export function TelemetryHud(props: TelemetryHudProps): React.JSX.Element {
   );
 
   const canWarmNano =
-    (props.nanoState === 'downloadable' || props.nanoState === 'available') &&
-    !props.isInitializingNano;
+    props.nanoState !== 'unsupported_browser' && !props.isInitializingNano;
 
   const isLocalActive = props.isRunningLocalTriage || props.inferenceSource === 'on_device';
   const isCloudActive = props.isRunningCloudEscalation || props.inferenceSource === 'in_cloud';
@@ -197,7 +196,11 @@ export function TelemetryHud(props: TelemetryHudProps): React.JSX.Element {
                 className="inline-flex items-center gap-1 rounded-md border border-emerald-500/50 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
               >
                 <Download className="h-3 w-3" aria-hidden="true" />
-                {props.nanoState === 'available' ? 'Verify Nano' : 'Download'}
+                {props.nanoState === 'available'
+                  ? 'Verify Nano'
+                  : props.nanoState === 'downloadable'
+                    ? 'Download'
+                    : 'Re-check Nano'}
               </button>
             )}
           </div>
@@ -306,12 +309,16 @@ export function TelemetryHud(props: TelemetryHudProps): React.JSX.Element {
                 Open <code>chrome://flags</code> in Chrome Desktop (v139+).
               </li>
               <li>
-                Enable <strong>&ldquo;Gemma 4 for Built-in AI&rdquo;</strong> (and{' '}
-                <code>#prompt-api-for-gemini-nano-multimodal-input</code>) then restart Chrome.
+                Enable <strong>ALL 3 flags</strong>: <strong>Gemma 4 for Built-in AI</strong> (
+                <code>#gemma4-for-built-in-ai</code>),{' '}
+                <code>#prompt-api-for-gemini-nano-multimodal-input</code> (or{' '}
+                <code>#prompt-api-for-gemini-nano</code>), and set{' '}
+                <code>#optimization-guide-on-device-model</code> to{' '}
+                <strong>Enabled BypassPerfRequirement</strong> — then relaunch Chrome.
               </li>
               <li>
-                Return here and click <strong>Run Local Redact &amp; Triage</strong> — it runs
-                100% locally, even with Wi-Fi turned off.
+                Check <code>chrome://on-device-internals</code> (needs ~22 GB free disk), then click{' '}
+                <strong>Download / Scan Locally</strong> here.
               </li>
             </ol>
           </div>

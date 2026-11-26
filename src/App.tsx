@@ -155,7 +155,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
     void (async () => {
       const [fbResult, nano] = await Promise.all([
         initializeFirebaseRuntime(),
-        probeOnDeviceNanoAvailability(true),
+        probeOnDeviceNanoAvailability(false),
       ]);
       if (!active) return;
       if (fbResult.ok) {
