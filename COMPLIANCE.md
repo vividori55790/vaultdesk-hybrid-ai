@@ -51,10 +51,11 @@
 ---
 
 ## 4. 구현 시 필수 반영 체크리스트 (Builder Mandatory Controls)
-- [ ] UI 헤더/온보딩에 AI 사전 고지(한국 AI 기본법 제31조 / EU AI Act 제50조) 및 비자문 면책 문구 상시 표시
-- [ ] 모든 AI 출력 카드에 `AI-Generated` + `inferenceSource` 라벨 표시 및 내보내기 리포트에 기계판독 메타데이터 삽입
-- [ ] "HIPAA Compliant" / "100% Guaranteed" 과장 문구 0건 + 수동 PII 추가 마스킹 기능 구현
-- [ ] 샘플 문서 3종 + 샘플 PNG에 100% 합성 더미 데이터만 사용 (실제 개인정보 0)
-- [ ] `PRIVACY.md` 및 루트 전체 원문 Apache-2.0 `LICENSE` 생성 + UI 내 Privacy Notice 링크 연결
-- [ ] `FIREBASE_APPCHECK_DEBUG_TOKEN` 프로덕션 번들 미포함 + 에러/콘솔 로그에 Raw PII·시크릿 노출 0
-- [ ] `npm run verify`에 컴플라이언스/정적타입(`strict`, `noUncheckedIndexedAccess`, 0 `any`/empty `catch`) 자동 감사 통합
+- [x] UI 헤더/온보딩에 AI 사전 고지(한국 AI 기본법 제31조 / EU AI Act 제50조) 및 비자문 면책 문구 상시 표시
+- [x] `README.md`, `SUBMISSION.md`, UI Privacy/AI 모달에 런타임 AI 모델 및 개발 과정 AI 활용(Google Antigravity / Gemini) 투명 명시
+- [x] 모든 AI 출력 카드에 `AI-Generated` + `inferenceSource` 라벨 표시 및 내보내기 리포트에 기계판독 메타데이터 삽입
+- [x] "HIPAA Compliant" / "100% Guaranteed" 과장 문구 0건 + 수동 PII 추가 마스킹 기능 구현
+- [x] 샘플 문서 3종 + 샘플 PNG에 100% 합성 더미 데이터만 사용 (실제 개인정보 0)
+- [x] `PRIVACY.md` 및 루트 전체 원문 Apache-2.0 `LICENSE` 생성 + UI 내 Privacy Notice 링크 연결
+- [x] `FIREBASE_APPCHECK_DEBUG_TOKEN` 프로덕션 번들 미포함 + 에러/콘솔 로그에 Raw PII·시크릿 노출 0
+- [x] `npm run verify`에 컴플라이언스/정적타입(`strict`, `noUncheckedIndexedAccess`, 0 `any`/empty `catch`) 자동 감사 통합

@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileLock2, Info, Shield, Trash2 } from 'lucide-react';
-import { AuditPane } from './components/AuditPane';
+import {
+  ArrowRight,
+  CheckCircle2,
+  FileImage,
+  FileLock2,
+  FileText,
+  Info,
+  PenLine,
+  Shield,
+  Trash2,
+} from 'lucide-react';
+import { AuditPane, type ExecutionTraceStep } from './components/AuditPane';
 import { ComplianceModal } from './components/ComplianceModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FirewallPane } from './components/FirewallPane';
@@ -20,7 +30,11 @@ import {
   type VaultInferenceSource,
 } from './lib/hybridRouter';
 import { buildFirewallSession } from './lib/piiFirewall';
-import { createSyntheticReceiptPngFile, type SyntheticSampleDoc } from './lib/samples';
+import {
+  SYNTHETIC_SAMPLES,
+  createSyntheticReceiptPngFile,
+  type SyntheticSampleDoc,
+} from './lib/samples';
 import {
   DEFAULT_REMOTE_CONFIG,
   HONEST_BOUNDARY_NOTICE,
@@ -95,6 +109,7 @@ async function readBlobAsText(file: Blob): Promise<string> {
 
 function VaultDeskWorkbench(): React.JSX.Element {
   const [rawText, setRawText] = useState('');
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [activeSampleId, setActiveSampleId] = useState<SyntheticSampleDoc['id'] | null>(null);
   const [suggestedManualTerm, setSuggestedManualTerm] = useState<string | null>(null);
   const [manualTerms, setManualTerms] = useState<string[]>([]);
@@ -114,6 +129,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
   const [isRunningCloudEscalation, setIsRunningCloudEscalation] = useState(false);
   const [localTriage, setLocalTriage] = useState<LocalTriageResult | null>(null);
   const [cloudAudit, setCloudAudit] = useState<CloudEscalationResult | null>(null);
+  const [traceSteps, setTraceSteps] = useState<readonly ExecutionTraceStep[]>([]);
   const [activeError, setActiveError] = useState<AppError | null>(null);
   const [rehydrateEnabled, setRehydrateEnabled] = useState(true);
   const [isComplianceOpen, setIsComplianceOpen] = useState(false);
@@ -178,10 +194,17 @@ function VaultDeskWorkbench(): React.JSX.Element {
     cloudAudit?.inferenceSource ?? localTriage?.inferenceSource ?? null;
   const latestLatency: number | null = cloudAudit?.latencyMs ?? localTriage?.latencyMs ?? null;
 
+  const hasDocument = rawText.trim().length > 0 || imageArtifact !== null;
+  const showQuickStart = !workspaceOpen && !hasDocument;
+
+  const currentStep: 1 | 2 | 3 =
+    !hasDocument ? 1 : localTriage === null && cloudAudit === null ? 2 : 3;
+
   const handleWipeSession = useCallback((): void => {
     abortRef.current?.abort();
     abortRef.current = null;
     setRawText('');
+    setWorkspaceOpen(false);
     setActiveSampleId(null);
     setSuggestedManualTerm(null);
     setManualTerms([]);
@@ -189,6 +212,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
     setImageArtifact(null);
     setLocalTriage(null);
     setCloudAudit(null);
+    setTraceSteps([]);
     setActiveError(null);
     setIsRunningLocalTriage(false);
     setIsRunningCloudEscalation(false);
@@ -198,12 +222,25 @@ function VaultDeskWorkbench(): React.JSX.Element {
 
   const handleLoadSample = useCallback((sample: SyntheticSampleDoc): void => {
     setRawText(sample.content);
+    setWorkspaceOpen(true);
     setActiveSampleId(sample.id);
     setSuggestedManualTerm(sample.suggestedManualTerm);
     setManualTerms([]);
     setDisabledTokens(new Set());
     setLocalTriage(null);
     setCloudAudit(null);
+    setTraceSteps([
+      {
+        label: '1. Document Loaded Locally',
+        detail: `Loaded synthetic "${sample.label}" strictly in browser memory.`,
+        status: 'done',
+      },
+      {
+        label: '2. Next Action',
+        detail: 'Click "Run Local Redact & Triage" (Step 1) or review redacted tokens (Step 2).',
+        status: 'active',
+      },
+    ]);
     setActiveError(null);
     setStatusAnnouncement(`Loaded synthetic sample: ${sample.label}.`);
   }, []);
@@ -211,7 +248,13 @@ function VaultDeskWorkbench(): React.JSX.Element {
   const processUploadedFile = useCallback(async (file: File): Promise<void> => {
     setActiveError(null);
     const lowerName = file.name.toLowerCase();
-    if (file.type === 'image/png' || file.type === 'image/jpeg' || lowerName.endsWith('.png') || lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) {
+    if (
+      file.type === 'image/png' ||
+      file.type === 'image/jpeg' ||
+      lowerName.endsWith('.png') ||
+      lowerName.endsWith('.jpg') ||
+      lowerName.endsWith('.jpeg')
+    ) {
       try {
         const bytes = await readBlobAsBytes(file);
         const validated = validateImageArtifact({
@@ -222,9 +265,11 @@ function VaultDeskWorkbench(): React.JSX.Element {
         });
         if (!validated.ok) {
           setActiveError(validated.error);
+          setWorkspaceOpen(true);
           return;
         }
         setImageArtifact(validated.data);
+        setWorkspaceOpen(true);
         setStatusAnnouncement(`Validated image ${file.name} locally (0 B sent to cloud).`);
       } catch (readErr: unknown) {
         setActiveError(
@@ -235,19 +280,27 @@ function VaultDeskWorkbench(): React.JSX.Element {
             false,
           ),
         );
+        setWorkspaceOpen(true);
       }
       return;
     }
 
-    if (file.type === 'text/plain' || file.type === 'text/markdown' || lowerName.endsWith('.txt') || lowerName.endsWith('.md')) {
+    if (
+      file.type === 'text/plain' ||
+      file.type === 'text/markdown' ||
+      lowerName.endsWith('.txt') ||
+      lowerName.endsWith('.md')
+    ) {
       try {
         const text = await readBlobAsText(file);
         const checked = validateTextDocument(text);
         if (!checked.ok) {
           setActiveError(checked.error);
+          setWorkspaceOpen(true);
           return;
         }
         setRawText(checked.data);
+        setWorkspaceOpen(true);
         setActiveSampleId(null);
         setSuggestedManualTerm(null);
         setLocalTriage(null);
@@ -262,6 +315,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
             false,
           ),
         );
+        setWorkspaceOpen(true);
       }
       return;
     }
@@ -274,6 +328,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
         false,
       ),
     );
+    setWorkspaceOpen(true);
   }, []);
 
   const handleLoadSampleReceiptPng = useCallback((): void => {
@@ -286,6 +341,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
         );
         setSuggestedManualTerm('Summit-2026-Q4');
       }
+      setWorkspaceOpen(true);
     })();
   }, [processUploadedFile, rawText]);
 
@@ -325,6 +381,18 @@ function VaultDeskWorkbench(): React.JSX.Element {
 
     setActiveError(null);
     setIsRunningLocalTriage(true);
+    setTraceSteps([
+      {
+        label: '1. Local PII Firewall',
+        detail: `Masked ${firewallSession.sanitizedPayload.redactionCount} sensitive item(s) · 0 B raw PII / 0 B image sent.`,
+        status: 'done',
+      },
+      {
+        label: '2. Probing Chrome Gemini Nano 4',
+        detail: `Checking on-device Prompt API (${nanoState})…`,
+        status: 'active',
+      },
+    ]);
 
     void (async () => {
       const result = await runLocalTriage({
@@ -345,6 +413,38 @@ function VaultDeskWorkbench(): React.JSX.Element {
       if (result.ok) {
         setLocalTriage(result.data);
         setMobileTab('audit');
+        const engineStep: ExecutionTraceStep =
+          result.data.inferenceSource === 'on_device'
+            ? {
+                label: '2. Chrome Gemini Nano 4 (ON_DEVICE)',
+                detail: `Executed on-device via Firebase AI Logic in ${result.data.latencyMs} ms.`,
+                status: 'done',
+              }
+            : result.data.inferenceSource === 'in_cloud'
+              ? {
+                  label: '2. Cloud Fallback (IN_CLOUD)',
+                  detail: `Sanitized text analyzed by ${result.data.modelName} in ${result.data.latencyMs} ms.`,
+                  status: 'done',
+                }
+              : {
+                  label: '2. Local Deterministic Fallback',
+                  detail: `Chrome Gemini Nano not active (${nanoState}) → ran transparent local rule analyzer in ${result.data.latencyMs} ms (0 B sent to cloud).`,
+                  status: 'fallback',
+                };
+
+        setTraceSteps([
+          {
+            label: '1. Local PII Firewall',
+            detail: `Masked ${firewallSession.sanitizedPayload.redactionCount} sensitive item(s) · 0 B raw PII / 0 B image leaked.`,
+            status: 'done',
+          },
+          engineStep,
+          {
+            label: '3. Zod Schema & Output Guard',
+            detail: 'Verified structured triage output & attached AI provenance metadata.',
+            status: 'done',
+          },
+        ]);
         setStatusAnnouncement(
           `Local triage completed via ${result.data.inferenceSource} in ${result.data.latencyMs} ms.`,
         );
@@ -352,7 +452,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
         setActiveError(result.error);
       }
     })();
-  }, [allowCloudFallback, firewallSession, imageArtifact, rawText, runtime]);
+  }, [allowCloudFallback, firewallSession, imageArtifact, nanoState, rawText, runtime]);
 
   const handleRunCloudEscalation = useCallback((): void => {
     const textCheck = validateTextDocument(firewallSession.sanitizedPayload.sanitizedText);
@@ -378,6 +478,18 @@ function VaultDeskWorkbench(): React.JSX.Element {
 
     setActiveError(null);
     setIsRunningCloudEscalation(true);
+    setTraceSteps([
+      {
+        label: '1. Human Gate & Branded SanitizedPayload',
+        detail: `Verified 0 B raw PII / 0 B image before cloud call (${firewallSession.sanitizedPayload.redactionCount} masked).`,
+        status: 'done',
+      },
+      {
+        label: '2. Firebase AI Logic + App Check',
+        detail: `Calling ${runtime.remoteValues.cloudModel} (PREFER_IN_CLOUD)…`,
+        status: 'active',
+      },
+    ]);
 
     void (async () => {
       const result = await runCloudEscalation({
@@ -396,10 +508,39 @@ function VaultDeskWorkbench(): React.JSX.Element {
       if (result.ok) {
         setCloudAudit(result.data);
         setMobileTab('audit');
+        setTraceSteps([
+          {
+            label: '1. Human Gate & Branded SanitizedPayload',
+            detail: '0 B raw PII / 0 B image verified prior to transmission.',
+            status: 'done',
+          },
+          {
+            label: `2. Cloud Gemini (${result.data.inferenceSource.toUpperCase()})`,
+            detail: `${result.data.modelName} returned structured risk audit in ${result.data.latencyMs} ms.`,
+            status: 'done',
+          },
+          {
+            label: '3. Local Browser Rehydration Ready',
+            detail: 'Zod validated JSON response; original identifiers restored locally only.',
+            status: 'done',
+          },
+        ]);
         setStatusAnnouncement(
           `Cloud escalation completed via ${result.data.inferenceSource} in ${result.data.latencyMs} ms.`,
         );
       } else {
+        setTraceSteps([
+          {
+            label: '1. Human Gate & Branded SanitizedPayload',
+            detail: '0 B raw PII / 0 B image verified prior to transmission.',
+            status: 'done',
+          },
+          {
+            label: '2. Cloud Escalation Blocked',
+            detail: `[${result.error.code}] ${result.error.message}`,
+            status: 'fallback',
+          },
+        ]);
         setActiveError(result.error);
       }
     })();
@@ -451,13 +592,12 @@ function VaultDeskWorkbench(): React.JSX.Element {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
-      {/* Screen-reader live region */}
       <div className="sr-only" aria-live="polite">
         {statusAnnouncement}
       </div>
 
-      <div className="mx-auto flex max-w-[1480px] flex-col gap-3.5 px-4 py-4">
-        {/* Top Header + Advance AI Disclosure (Korea AI Basic Act Art. 31 / EU AI Act Art. 50) */}
+      <div className="mx-auto flex max-w-[1440px] flex-col gap-3.5 px-4 py-4">
+        {/* Clean Header + Guided 3-Step Indicator */}
         <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/95 px-4 py-3 shadow-lg">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-300">
@@ -478,6 +618,35 @@ function VaultDeskWorkbench(): React.JSX.Element {
               </p>
             </div>
           </div>
+
+          {/* 3-Step Visual Journey */}
+          <nav aria-label="Workflow progress" className="hidden items-center gap-2 xl:flex">
+            {[
+              { step: 1, label: '1. Load Doc' },
+              { step: 2, label: '2. Check Masking' },
+              { step: 3, label: '3. AI Risk Audit' },
+            ].map((item, idx) => {
+              const isDone = currentStep > item.step;
+              const isCurrent = currentStep === item.step;
+              return (
+                <div key={item.step} className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
+                      isDone
+                        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
+                        : isCurrent
+                          ? 'border-sky-400/70 bg-sky-500/20 text-white'
+                          : 'border-slate-800 bg-slate-950 text-slate-500'
+                    }`}
+                  >
+                    {isDone && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />}
+                    <span>{item.label}</span>
+                  </span>
+                  {idx < 2 && <ArrowRight className="h-3.5 w-3.5 text-slate-600" />}
+                </div>
+              );
+            })}
+          </nav>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -500,121 +669,224 @@ function VaultDeskWorkbench(): React.JSX.Element {
           </div>
         </header>
 
-        {/* Live Telemetry HUD */}
+        {/* Live 3-Node AI Pipeline Bar */}
         <TelemetryHud
           isOnline={isOnline}
           inferenceSource={latestSource}
           latencyMs={latestLatency}
           rawPiiSentBytes={firewallSession.rawPiiSentBytes}
           imageBytesSentToCloud={0}
+          redactionCount={firewallSession.sanitizedPayload.redactionCount}
           appCheckStatus={runtime.appCheckStatus}
           remoteConfigStatus={runtime.remoteConfigStatus}
           cloudModelName={runtime.remoteValues.cloudModel}
           nanoState={nanoState}
           nanoDownloadPct={nanoDownloadPct}
           isInitializingNano={isInitializingNano}
+          isRunningLocalTriage={isRunningLocalTriage}
+          isRunningCloudEscalation={isRunningCloudEscalation}
           onInitializeNano={handleInitializeNano}
           tokenBudget={tokenBudget}
         />
 
-        {/* Mobile / Tablet Pane Switcher */}
-        <div
-          role="tablist"
-          aria-label="Workbench panes"
-          className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-800 bg-slate-900 p-1 lg:hidden"
-        >
-          {(
-            [
-              { id: 'input', label: '1. Input' },
-              { id: 'firewall', label: '2. Firewall' },
-              { id: 'audit', label: '3. AI Audit' },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={mobileTab === tab.id}
-              onClick={() => setMobileTab(tab.id)}
-              className={`rounded-lg py-2 text-xs font-semibold transition ${
-                mobileTab === tab.id
-                  ? 'bg-emerald-500 text-slate-950'
-                  : 'text-slate-300 hover:bg-slate-800'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* 3-Pane Responsive Workbench */}
-        <main className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
-          <div className={`lg:col-span-4 ${mobileTab === 'input' ? 'block' : 'hidden lg:block'}`}>
-            <InputPane
-              rawText={rawText}
-              onChangeRawText={(text) => {
-                setRawText(text);
-                setActiveSampleId(null);
-              }}
-              onLoadSample={handleLoadSample}
-              onLoadSampleReceiptPng={handleLoadSampleReceiptPng}
-              onUploadFile={(file) => {
-                void processUploadedFile(file);
-              }}
-              imageArtifact={imageArtifact}
-              onRemoveImage={() => setImageArtifact(null)}
-              allowCloudFallback={allowCloudFallback}
-              onToggleCloudFallback={setAllowCloudFallback}
-              isRunningLocalTriage={isRunningLocalTriage}
-              onRunLocalTriage={handleRunLocalTriage}
-              onCancelInference={() => {
-                abortRef.current?.abort();
-                setIsRunningLocalTriage(false);
-                setIsRunningCloudEscalation(false);
-              }}
-              activeSampleId={activeSampleId}
-            />
-          </div>
-
-          <div
-            className={`lg:col-span-4 ${mobileTab === 'firewall' ? 'block' : 'hidden lg:block'}`}
+        {/* Guided First-Time Quick-Start Hero (Eliminates Empty 3-Pane Overwhelm!) */}
+        {showQuickStart ? (
+          <section
+            aria-label="Quick start"
+            className="rounded-2xl border border-slate-800 bg-gradient-to-b from-slate-900 to-slate-950 p-6 shadow-xl sm:p-8"
           >
-            <FirewallPane
-              key={`firewall-${sessionVersion}`}
-              session={firewallSession}
-              manualTerms={manualTerms}
-              suggestedManualTerm={suggestedManualTerm}
-              onAddManualTerm={handleAddManualTerm}
-              onRemoveManualTerm={handleRemoveManualTerm}
-              onToggleToken={handleToggleToken}
-              isOnline={isOnline}
-              firebaseConfigured={runtime.configured}
-              isRunningCloudEscalation={isRunningCloudEscalation}
-              onRunCloudEscalation={handleRunCloudEscalation}
-            />
-          </div>
+            <div className="mx-auto max-w-4xl">
+              <div className="text-center">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-200">
+                  3-Step Privacy-First AI Workflow
+                </span>
+                <h2 className="mt-3 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                  Analyze sensitive documents with AI — without leaking private data.
+                </h2>
+                <p className="mx-auto mt-2 max-w-2xl text-sm text-slate-400">
+                  Pick a synthetic demo document below (or paste your own). VaultDesk masks personal
+                  identifiers locally in your browser, triages on-device via Chrome Gemini Nano, and
+                  only sends human-approved masked text to Cloud Gemini.
+                </p>
+              </div>
 
-          <div className={`lg:col-span-4 ${mobileTab === 'audit' ? 'block' : 'hidden lg:block'}`}>
-            <AuditPane
-              entries={firewallSession.entries}
-              localTriage={localTriage}
-              cloudAudit={cloudAudit}
-              activeError={activeError}
-              isRunningLocalTriage={isRunningLocalTriage}
-              isRunningCloudEscalation={isRunningCloudEscalation}
-              onCancelInference={() => {
-                abortRef.current?.abort();
-                setIsRunningLocalTriage(false);
-                setIsRunningCloudEscalation(false);
-              }}
-              onDismissError={() => setActiveError(null)}
-              rehydrateEnabled={rehydrateEnabled}
-              onToggleRehydrate={setRehydrateEnabled}
-              onExportJson={handleExportJson}
-              onExportMarkdown={handleExportMarkdown}
-            />
-          </div>
-        </main>
+              <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {SYNTHETIC_SAMPLES.map((sample) => (
+                  <button
+                    key={sample.id}
+                    type="button"
+                    onClick={() => handleLoadSample(sample)}
+                    className="group flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/90 p-4 text-left transition hover:border-emerald-400/70 hover:bg-slate-900"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <FileText
+                          className="h-5 w-5 text-emerald-400 transition group-hover:scale-110"
+                          aria-hidden="true"
+                        />
+                        <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+                          {sample.badge}
+                        </span>
+                      </div>
+                      <h3 className="mt-3 text-sm font-bold text-white">{sample.label}</h3>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                        {sample.description}
+                      </p>
+                    </div>
+                    <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-emerald-300">
+                      Open &amp; Scan <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  onClick={handleLoadSampleReceiptPng}
+                  className="group flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/90 p-4 text-left transition hover:border-sky-400/70 hover:bg-slate-900"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <FileImage
+                        className="h-5 w-5 text-sky-400 transition group-hover:scale-110"
+                        aria-hidden="true"
+                      />
+                      <span className="rounded-md bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-200">
+                        Multimodal PNG
+                      </span>
+                    </div>
+                    <h3 className="mt-3 text-sm font-bold text-white">Receipt PNG</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                      Synthetic receipt image validated locally by magic bytes — 0 B image ever
+                      uploaded to cloud.
+                    </p>
+                  </div>
+                  <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-sky-300">
+                    Load Image <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                </button>
+              </div>
+
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceOpen(true)}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-800"
+                >
+                  <PenLine className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+                  <span>Paste or Upload Your Own Document</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        ) : (
+          <>
+            {/* Mobile / Tablet Pane Switcher */}
+            <div
+              role="tablist"
+              aria-label="Workbench panes"
+              className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-800 bg-slate-900 p-1 lg:hidden"
+            >
+              {(
+                [
+                  { id: 'input', label: '1. Input' },
+                  { id: 'firewall', label: '2. Firewall' },
+                  { id: 'audit', label: '3. AI Audit' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={mobileTab === tab.id}
+                  onClick={() => setMobileTab(tab.id)}
+                  className={`rounded-lg py-2 text-xs font-semibold transition ${
+                    mobileTab === tab.id
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {/* 3-Pane Responsive Workbench */}
+            <main className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+              <div
+                className={`lg:col-span-4 ${mobileTab === 'input' ? 'block' : 'hidden lg:block'}`}
+              >
+                <InputPane
+                  rawText={rawText}
+                  onChangeRawText={(text) => {
+                    setRawText(text);
+                    setActiveSampleId(null);
+                  }}
+                  onLoadSample={handleLoadSample}
+                  onLoadSampleReceiptPng={handleLoadSampleReceiptPng}
+                  onUploadFile={(file) => {
+                    void processUploadedFile(file);
+                  }}
+                  imageArtifact={imageArtifact}
+                  onRemoveImage={() => setImageArtifact(null)}
+                  allowCloudFallback={allowCloudFallback}
+                  onToggleCloudFallback={setAllowCloudFallback}
+                  isRunningLocalTriage={isRunningLocalTriage}
+                  onRunLocalTriage={handleRunLocalTriage}
+                  onCancelInference={() => {
+                    abortRef.current?.abort();
+                    setIsRunningLocalTriage(false);
+                    setIsRunningCloudEscalation(false);
+                  }}
+                  activeSampleId={activeSampleId}
+                />
+              </div>
+
+              <div
+                className={`lg:col-span-4 ${
+                  mobileTab === 'firewall' ? 'block' : 'hidden lg:block'
+                }`}
+              >
+                <FirewallPane
+                  key={`firewall-${sessionVersion}`}
+                  session={firewallSession}
+                  manualTerms={manualTerms}
+                  suggestedManualTerm={suggestedManualTerm}
+                  onAddManualTerm={handleAddManualTerm}
+                  onRemoveManualTerm={handleRemoveManualTerm}
+                  onToggleToken={handleToggleToken}
+                  isOnline={isOnline}
+                  firebaseConfigured={runtime.configured}
+                  isRunningCloudEscalation={isRunningCloudEscalation}
+                  onRunCloudEscalation={handleRunCloudEscalation}
+                />
+              </div>
+
+              <div
+                className={`lg:col-span-4 ${mobileTab === 'audit' ? 'block' : 'hidden lg:block'}`}
+              >
+                <AuditPane
+                  entries={firewallSession.entries}
+                  localTriage={localTriage}
+                  cloudAudit={cloudAudit}
+                  traceSteps={traceSteps}
+                  activeError={activeError}
+                  isRunningLocalTriage={isRunningLocalTriage}
+                  isRunningCloudEscalation={isRunningCloudEscalation}
+                  onCancelInference={() => {
+                    abortRef.current?.abort();
+                    setIsRunningLocalTriage(false);
+                    setIsRunningCloudEscalation(false);
+                  }}
+                  onDismissError={() => setActiveError(null)}
+                  rehydrateEnabled={rehydrateEnabled}
+                  onToggleRehydrate={setRehydrateEnabled}
+                  onExportJson={handleExportJson}
+                  onExportMarkdown={handleExportMarkdown}
+                />
+              </div>
+            </main>
+          </>
+        )}
 
         {/* Persistent Footer Non-Advice & Governance Notice */}
         <footer className="rounded-2xl border border-slate-800/90 bg-slate-900/70 px-4 py-3 text-[11px] text-slate-400">

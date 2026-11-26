@@ -6,20 +6,29 @@ import {
   Cpu,
   Download,
   FileJson,
+  Info,
   Loader2,
   Lock,
   RefreshCw,
   ShieldAlert,
+  Sparkles,
   XCircle,
 } from 'lucide-react';
 import { type AppError } from '../lib/errors';
 import { type CloudEscalationResult, type LocalTriageResult } from '../lib/hybridRouter';
 import { rehydrateText, type RedactionEntry } from '../lib/piiFirewall';
 
+export interface ExecutionTraceStep {
+  readonly label: string;
+  readonly detail: string;
+  readonly status: 'done' | 'active' | 'fallback';
+}
+
 export interface AuditPaneProps {
   readonly entries: readonly RedactionEntry[];
   readonly localTriage: LocalTriageResult | null;
   readonly cloudAudit: CloudEscalationResult | null;
+  readonly traceSteps: readonly ExecutionTraceStep[];
   readonly activeError: AppError | null;
   readonly isRunningLocalTriage: boolean;
   readonly isRunningCloudEscalation: boolean;
@@ -93,7 +102,9 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
   return (
     <section
       aria-labelledby="pane-audit-heading"
-      className="flex h-full flex-col rounded-2xl border border-slate-800 bg-slate-900/80 p-4 shadow-lg"
+      className={`flex h-full flex-col rounded-2xl border bg-slate-900/85 p-4 shadow-lg transition ${
+        hasAnyOutput ? 'border-emerald-500/40' : 'border-slate-800'
+      }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
         <div className="flex items-center gap-2">
@@ -154,6 +165,45 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
         </div>
       )}
 
+      {/* Live AI Execution Pipeline Trace — proves exactly WHICH engine ran & WHY */}
+      {props.traceSteps.length > 0 && (
+        <div
+          aria-label="AI Execution Trace"
+          className="mt-3 rounded-xl border border-slate-800 bg-slate-950/90 p-3"
+        >
+          <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <Sparkles className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+            Live AI Pipeline Trace
+          </p>
+          <ol className="mt-2 space-y-1.5 text-xs">
+            {props.traceSteps.map((step, idx) => (
+              <li key={`trace-${idx}`} className="flex items-start gap-2">
+                {step.status === 'active' ? (
+                  <Loader2
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-sky-400"
+                    aria-hidden="true"
+                  />
+                ) : step.status === 'fallback' ? (
+                  <Info
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <CheckCircle2
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400"
+                    aria-hidden="true"
+                  />
+                )}
+                <div className="min-w-0">
+                  <span className="font-semibold text-slate-200">{step.label}: </span>
+                  <span className="text-slate-400">{step.detail}</span>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
       <div className="mt-3 flex-1 space-y-3 overflow-y-auto pr-0.5">
         {(props.isRunningLocalTriage || props.isRunningCloudEscalation) && (
           <div
@@ -184,21 +234,21 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
           props.activeError === null &&
           !props.isRunningLocalTriage &&
           !props.isRunningCloudEscalation && (
-          <div className="flex h-64 flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-950/50 p-6 text-center">
-            <ShieldAlert className="h-8 w-8 text-slate-500" aria-hidden="true" />
-            <p className="mt-2 text-xs font-medium text-slate-300">
-              No triage or cloud audit run yet
-            </p>
-            <p className="mt-1 max-w-xs text-[11px] text-slate-500">
-              Start with Step 1 (&ldquo;Run Local Redact &amp; Triage&rdquo;) offline or online,
-              then inspect the sanitized payload before optional Cloud Escalation.
-            </p>
-          </div>
-        )}
+            <div className="flex h-60 flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-950/50 p-6 text-center">
+              <ShieldAlert className="h-8 w-8 text-slate-500" aria-hidden="true" />
+              <p className="mt-2 text-xs font-semibold text-slate-200">
+                No triage or cloud audit run yet
+              </p>
+              <p className="mt-1 max-w-xs text-xs text-slate-400">
+                Click <strong>Run Local Redact &amp; Triage</strong> in Step 1 to run On-Device AI,
+                or inspect the masked text in Step 2 and approve Cloud Deep Audit.
+              </p>
+            </div>
+          )}
 
         {/* Step 1: Local Triage Output Card */}
         {props.localTriage !== null && (
-          <article className="rounded-xl border border-slate-700 bg-slate-950/80 p-3.5">
+          <article className="rounded-xl border border-slate-700 bg-slate-950/85 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
@@ -231,6 +281,15 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
               </span>
             </div>
 
+            {!props.localTriage.aiGenerated && (
+              <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
+                <strong>Honest Mode Note:</strong> Chrome Gemini Nano is not active in this browser
+                yet, so VaultDesk transparently ran its local deterministic rule analyzer (0 B sent
+                to cloud). Click <em>&ldquo;How to enable Live AI engines&rdquo;</em> above to turn
+                on live Gemini Nano or Cloud Gemini.
+              </p>
+            )}
+
             <h3 className="mt-2.5 text-sm font-semibold text-white">
               {props.localTriage.output.documentType}
             </h3>
@@ -242,7 +301,7 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
               )}
             </p>
 
-            <ul className="mt-2.5 space-y-1 text-xs text-slate-300">
+            <ul className="mt-2.5 space-y-1.5 text-xs text-slate-300">
               {props.localTriage.output.keyObservations.map((obs, idx) => (
                 <li key={`obs-${idx}`} className="flex items-start gap-1.5">
                   <CheckCircle2
@@ -254,11 +313,11 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
               ))}
             </ul>
 
-            <p className="mt-2.5 rounded-lg border border-slate-800 bg-slate-900/90 px-2.5 py-1.5 text-[11px] text-slate-300">
-              <strong>Next Step:</strong> {props.localTriage.output.recommendedNextStep}
+            <p className="mt-2.5 rounded-lg border border-slate-800 bg-slate-900/90 px-2.5 py-2 text-xs text-slate-200">
+              <strong>Recommended Next Step:</strong> {props.localTriage.output.recommendedNextStep}
             </p>
             <p className="mt-2 text-[10px] text-slate-500">
-              Model: {props.localTriage.modelName} · {props.localTriage.disclaimer}
+              Engine: {props.localTriage.modelName} · {props.localTriage.disclaimer}
             </p>
           </article>
         )}
@@ -317,7 +376,9 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-white">{clause.clauseTitle}</span>
-                      <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${sev.className}`}>
+                      <span
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${sev.className}`}
+                      >
                         {sev.label}
                       </span>
                     </div>

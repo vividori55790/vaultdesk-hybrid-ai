@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import App from '../../App';
 
 describe('VaultDesk Workbench UI & Compliance Integration', () => {
-  it('renders advance AI disclosure, non-advice disclaimer, and executes full local flow with 0B PII leak', async () => {
+  it('renders guided quick-start, live AI pipeline bar, and executes full local flow with 0B PII leak', async () => {
     render(<App />);
 
     expect(
@@ -12,8 +12,11 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
     expect(screen.getByText(/Uses Chrome Gemini Nano \(On-Device\)/i)).toBeInTheDocument();
     expect(screen.getByText(/NOT legal, medical, or financial advice/i)).toBeInTheDocument();
     expect(screen.getByText(/Raw PII Sent: 0 B · Image Sent: 0 B/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Analyze sensitive documents with AI — without leaking private data/i),
+    ).toBeInTheDocument();
 
-    // Load Freelance Contract sample
+    // Load Freelance Contract sample from guided Quick Start
     fireEvent.click(screen.getByRole('button', { name: /Freelance Contract/i }));
 
     await waitFor(() => {
@@ -28,22 +31,25 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
     expect(screen.getByText(/Local Raw \(Stays in Browser\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Sanitized Outbound \(0 B Raw PII\)/i)).toBeInTheDocument();
 
-    // Run local triage (falls back cleanly to LOCAL_DETERMINISTIC_ONLY in jsdom)
+    // Run local triage and confirm Live AI Pipeline Trace renders clearly
     fireEvent.click(screen.getByRole('button', { name: /Run Local Redact & Triage/i }));
 
     await waitFor(() => {
       expect(
         screen.getByRole('heading', { name: /Contract \/ Legal Agreement/i }),
       ).toBeInTheDocument();
+      expect(screen.getByText(/Live AI Pipeline Trace/i)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /MD Report/i })).toBeInTheDocument();
     });
 
-    // Wipe Session clears memory cleanly
+    // Wipe Session returns cleanly to Quick Start with 0 retained data
     fireEvent.click(screen.getByRole('button', { name: /Wipe Session/i }));
-    expect(screen.getByText(/No triage or cloud audit run yet/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Analyze sensitive documents with AI — without leaking private data/i),
+    ).toBeInTheDocument();
   });
 
-  it('loads synthetic Receipt PNG and passes local magic-byte validation', async () => {
+  it('loads synthetic Receipt PNG from quick-start and passes local magic-byte validation', async () => {
     render(<App />);
     await screen.findByText(/App Check: Needs \.env/i);
 
@@ -58,9 +64,12 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
     });
   });
 
-  it('opens and closes the Privacy & AI Transparency modal', async () => {
+  it('opens AI setup guide and Privacy & AI Transparency modal', async () => {
     render(<App />);
     await screen.findByText(/App Check: Needs \.env/i);
+
+    fireEvent.click(screen.getByRole('button', { name: /How to enable Live AI engines/i }));
+    expect(screen.getByText(/Gemma 4 for Built-in AI/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Privacy & AI Notice/i }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();

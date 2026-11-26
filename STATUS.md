@@ -19,11 +19,11 @@
 ## 2. Machine-Verified Integrity Stamp (자동 검증 — 에이전트 임의 수정 금지)
 <!-- MACHINE_INTEGRITY_START -->
 - **Integrity Verdict**: **PASS (READY FOR HQ ANTI-SLOP AUDIT & GATE 3)**
-- **Last Machine Check**: `2026-11-26 17:34:18 KST`
-- **Git State**: HEAD=`30b8ff6` | Uncommitted non-STATUS files=`0`
+- **Last Machine Check**: `2026-11-26 17:51:28 KST`
+- **Git State**: HEAD=`e1882f2` | Uncommitted non-STATUS files=`0`
 - **Compliance Gate**: PASS (PASS (`COMPLIANCE.md` verified, 0 blocking issues))
 - **Static Quality (Verifiable Language & Exceptions)**: PASS (strict types, 0 any/@ts-ignore/empty-catch)
-- **Deliverables**: `COMPLIANCE.md` [PASS] | `SPEC.md` [PASS] | `STATUS.md` [PASS] | `SUBMISSION.md` [PASS] | `DEMO_SCRIPT.md` [PASS] | `LICENSE` [PASS] | `PRIVACY.md` [PASS]
+- **Deliverables**: `COMPLIANCE.md` [PASS] | `SPEC.md` [PASS] | `STATUS.md` [PASS] | `SUBMISSION.md` [PASS] | `DEMO_SCRIPT.md` [PASS] | `LICENSE` [PASS] | `PRIVACY.md` [PASS] | `.github/workflows/ci.yml` [PASS]
 - **Secret Leak Check**: PASS (0 tracked secrets)
 - **Verify Command**: `npm run verify` -> exit=0
 
@@ -31,19 +31,6 @@
 <summary>Verify Command Output (last 20 lines)</summary>
 
 ```text
-[PASS] Required file exists: PRIVACY.md
-[PASS] Required file exists: LICENSE
-[PASS] Required file exists: DEMO_SCRIPT.md
-[PASS] Required file exists: SUBMISSION.md
-[PASS] Required file exists: .env.example
-[PASS] COMPLIANCE.md verdict is PASS
-[PASS] LICENSE contains complete verbatim Apache-2.0 text
-[PASS] tsconfig.json enforces all required strict compiler flags
-[PASS] SDK runtime check: firebase/ai GoogleAIBackend
-[PASS] SDK runtime check: firebase/ai InferenceMode.PREFER_ON_DEVICE
-[PASS] SDK runtime check: firebase/ai InferenceMode.PREFER_IN_CLOUD
-[PASS] SDK runtime check: firebase/ai inferenceSource telemetry
-[PASS] SDK runtime check: firebase/app-check initializeAppCheck
 [PASS] SDK runtime check: firebase/remote-config getRemoteConfig
 [PASS] Zero Vertex/Blaze backend usage in src/
 [PASS] Static TypeScript, ephemeral-storage & exception check clean across 22 src files
@@ -51,6 +38,19 @@
 [PASS] Production dist/ bundle free of debug-token configuration or assignment
 
 [SUCCESS] All VaultDesk rules, SDK, and compliance audits passed.
+
+[33mnode_modules/zod/v4/core/regexes.js (74:0): A comment
+
+"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
+ * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
+ * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
+
+in "node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
+[33mnode_modules/zod/v4/core/util.js (400:0): A comment
+
+"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
+
+in "node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
 ```
 </details>
 <!-- MACHINE_INTEGRITY_END -->
@@ -89,9 +89,9 @@ flowchart LR
 - **Builder Self-Red-Team Audit Log**:
   - `npm run verify` 통과: Strict TS 에러 0, Vitest 19/19 통과(`piiFirewall`, `schemasAndErrors`, `hybridRouter`, `App`), 프로덕션 번들 무오류 생성, `dist/` 내 App Check debug token 환경변수/할당 미포함 검증 완료.
   - 라이브 `vite preview` HTTP 200 응답(`dist/index.html` 서빙) 확인 완료 (실사용 브라우저 UI 통합 동작은 Vitest + Testing Library 통합 테스트 3건으로 검증).
-- **HQ Direct Anti-Slop Audit Log (`PASS` — 2026-11-26)**:
-  - 핵심 10개 파일 정밀 검수 및 결함 5건 직접 패치 완료: ① `errors.ts` `runWithTimeout` 레이스 시 Unhandled Rejection 방지, ② `FirewallPane.tsx` & `ComplianceModal.tsx` Gemini 무료 티어 학습/검토 조항 고지 추가, ③ `hybridRouter.ts` Chrome 2026 공식 플래그명(`Gemma 4 for Built-in AI`) 반영, ④ `zod@^4.6.7` 업그레이드로 고위험 메모리 CVE 제거 + `.github/workflows/ci.yml` Clean-Room CI 추가, ⑤ `SUBMISSION.md` YouTube `Public` 규정 동기화.
-  - **Headless Chrome 실렌더링 스모크 통과**: `http://127.0.0.1:4174/` HTTP 200, 3-Pane 워크벤치·사전 AI 고지·Gemini 무료티어 고지·비자문 푸터·Wipe Session 정상 렌더, ErrorBoundary 크래시 0.
+- **HQ Direct Anti-Slop Audit Log (`PASS` — 2026-11-26, v2 UX Overhaul + AI Disclosure)**:
+  - 핵심 10개 파일 정밀 검수 및 결함 5건 직접 패치 완료 + CEO 피드백 반영 전면 UX 리팩토링 완료: ① **Visual 3-Node Live AI Pipeline** (`Local PII Firewall` → `On-Device AI (Nano 4)` → `Cloud AI (Firebase)`) + 라이브 AI 실행 트레이스(`AuditPane`) 및 설정 가이드 추가, ② 첫 화면 **Guided 3-Step Quick-Start Hero**(4개 비주얼 샘플 카드 + 붙여넣기/업로드)로 빈 3-Pane 진입장벽 제거, ③ 불필요한 부제·개발자 SDK 용어 정리 및 다크 스튜디오 미감 리파인, ④ **AI Usage Disclosure**(`README.md`, `SUBMISSION.md`, `COMPLIANCE.md`, `ComplianceModal.tsx`) 명시 완료.
+  - **Headless Chrome 실렌더링 스모크 통과**: `http://127.0.0.1:4174/` HTTP 200, 3-Node Live AI Pipeline·Quick-Start Hero·Wipe Session·비자문 푸터 정상 렌더(8/8 단언 통과), ErrorBoundary 크래시 0.
 - **Production URL Incognito Smoke & Release Freeze (Gate 3 출하 필수)**:
   - [ ] Clean-Room GitHub Actions CI (`.github/workflows/ci.yml`) 초록불 확인
   - [ ] 실제 배포 URL 시크릿창 검증: Desktop(`1440×900`) + Mobile(`390×844`) + Offline 전환 + 콘솔 에러 0

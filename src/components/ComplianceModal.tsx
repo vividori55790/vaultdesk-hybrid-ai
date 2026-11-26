@@ -84,6 +84,11 @@ export function ComplianceModal(props: ComplianceModalProps): React.JSX.Element 
               inputs may be reviewed or used to improve Google products—never escalate unredacted
               personal data.
             </p>
+            <p className="mt-2 text-xs text-slate-300">
+              <strong>AI-Assisted Development Disclosure:</strong> This application&apos;s code,
+              tests, and documentation were built with AI coding assistance (Google Antigravity /
+              Gemini) and reviewed and verified by the author.
+            </p>
           </div>
 
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5">

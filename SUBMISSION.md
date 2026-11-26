@@ -40,6 +40,10 @@ Firebase AI Logic's hybrid inference model made this exact privacy boundary poss
 ### What I learned
 - Combining `InferenceMode.PREFER_ON_DEVICE`, `result.response.inferenceSource`, and `Firebase App Check` eliminates the need to embed Gemini API keys in web clients while unlocking genuine offline + privacy-preserving UX.
 
+### AI Usage Disclosure
+- **Runtime AI**: Uses Chrome Built-in AI (Gemini Nano) for optional on-device triage and Firebase AI Logic (`GoogleAIBackend` Gemini models) for explicit user-approved cloud risk analysis on sanitized text only; every result surfaces its live `inferenceSource` badge and machine-readable provenance metadata.
+- **Development Process**: Developed with AI coding assistance (**Google Antigravity** & **Google Gemini**); all architecture decisions, security boundaries, strict TypeScript/Zod contracts, automated tests (`npm run verify`), and UI reviews were directed and verified by the author.
+
 ### What's next
 - Adding on-device multimodal image redaction (JPEG/PNG receipt & ID masking via Chrome Gemini Nano 4 image input) and a Chrome Extension side-panel mode for redacting sensitive text before pasting into any web app.
 

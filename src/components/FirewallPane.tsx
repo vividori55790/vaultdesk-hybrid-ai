@@ -5,7 +5,6 @@ import {
   Columns2,
   Eye,
   Loader2,
-  Lock,
   Plus,
   ShieldCheck,
   Tag,
@@ -54,31 +53,34 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
   return (
     <section
       aria-labelledby="pane-firewall-heading"
-      className="flex h-full flex-col rounded-2xl border border-slate-800 bg-slate-900/80 p-4 shadow-lg"
+      className="flex h-full flex-col rounded-2xl border border-white/10 bg-[#11141c] p-4 shadow-xl"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
         <div className="flex items-center gap-2">
           <span className="flex h-6 w-6 items-center justify-center rounded-md bg-sky-500/20 text-xs font-bold text-sky-300">
             2
           </span>
           <h2 id="pane-firewall-heading" className="text-sm font-semibold text-white">
-            PII Firewall &amp; Payload Inspector
+            PII Firewall
           </h2>
+          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
+            {props.session.sanitizedPayload.redactionCount} redaction(s) active
+          </span>
         </div>
 
-        <div className="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5">
+        <div className="inline-flex rounded-lg border border-white/10 bg-[#090b10] p-0.5">
           <button
             type="button"
             aria-pressed={viewMode === 'diff'}
             onClick={() => setViewMode('diff')}
             className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
               viewMode === 'diff'
-                ? 'bg-slate-800 text-white'
+                ? 'bg-white/10 text-white'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <Eye className="h-3 w-3" aria-hidden="true" />
-            Sanitized
+            Masked
           </button>
           <button
             type="button"
@@ -86,7 +88,7 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
             onClick={() => setViewMode('split')}
             className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
               viewMode === 'split'
-                ? 'bg-slate-800 text-white'
+                ? 'bg-white/10 text-white'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
@@ -99,28 +101,19 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
             onClick={() => setViewMode('json')}
             className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
               viewMode === 'json'
-                ? 'bg-slate-800 text-white'
+                ? 'bg-white/10 text-white'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <Code2 className="h-3 w-3" aria-hidden="true" />
-            Outbound JSON
+            JSON
           </button>
         </div>
       </div>
 
-      {/* Ring 3 Manual Redaction Override */}
-      <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-slate-200">
-            Manual Redaction Override (Human-in-the-Loop)
-          </span>
-          <span className="text-[11px] text-emerald-300">
-            {props.session.sanitizedPayload.redactionCount} redaction(s) active
-          </span>
-        </div>
-
-        <form onSubmit={handleAddSubmit} className="mt-2 flex gap-2">
+      {/* Compact Manual Redaction Bar */}
+      <div className="mt-3">
+        <form onSubmit={handleAddSubmit} className="flex gap-2">
           <label htmlFor="manual-redact-input" className="sr-only">
             Add custom sensitive term to mask
           </label>
@@ -129,21 +122,21 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
             type="text"
             value={customInput}
             onChange={(e) => setCustomInput(e.target.value)}
-            placeholder="Add custom term (e.g., Project Borealis, company name)..."
-            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+            placeholder="Mask extra word or name…"
+            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#090b10] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
           />
           <button
             type="submit"
             disabled={customInput.trim().length < 2}
-            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            Mask Term
+            Mask
           </button>
         </form>
 
-        {(showSuggestedChip || props.manualTerms.length > 0) && (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {(showSuggestedChip || props.manualTerms.length > 0 || props.session.entries.length > 0) && (
+          <div className="mt-2 flex max-h-24 flex-wrap items-center gap-1.5 overflow-y-auto">
             {showSuggestedChip && props.suggestedManualTerm !== null && (
               <button
                 type="button"
@@ -171,44 +164,32 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
                 </button>
               </span>
             ))}
-          </div>
-        )}
-      </div>
-
-      {/* Token Toggle List */}
-      {props.session.entries.length > 0 && (
-        <div className="mt-2.5 max-h-28 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/50 p-2">
-          <div className="flex flex-wrap gap-1.5">
             {props.session.entries.map((entry) => (
               <button
                 key={entry.token}
                 type="button"
                 aria-pressed={entry.enabled}
                 onClick={() => props.onToggleToken(entry.token)}
-                title={
+                title={entry.enabled ? `Click to unmask ${entry.token}` : `Click to mask ${entry.token}`}
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium transition ${
                   entry.enabled
-                    ? `Click to unmask ${entry.token} (${entry.occurrences}x)`
-                    : `Click to re-mask ${entry.token}`
-                }
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
-                  entry.enabled
-                    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
-                    : 'border-slate-700 bg-slate-900 text-slate-400 line-through'
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                    : 'border-white/10 bg-[#090b10] text-slate-500 line-through'
                 }`}
               >
-                <span className="font-mono">{entry.token}</span>
-                <span className="text-[10px] opacity-80">×{entry.occurrences}</span>
+                <span>{entry.token}</span>
+                <span className="text-[10px] opacity-75">×{entry.occurrences}</span>
               </button>
             ))}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Payload Inspector Body */}
-      <div className="mt-3 flex-1 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950 p-3">
+      <div className="mt-3 flex-1 overflow-y-auto rounded-xl border border-white/10 bg-[#090b10] p-3.5">
         {props.session.rawText.trim().length === 0 ? (
           <div className="flex h-48 items-center justify-center text-center text-xs text-slate-500">
-            Load a sample document or paste sensitive text to inspect the sanitized outbound payload.
+            Masked preview appears here automatically.
           </div>
         ) : viewMode === 'diff' ? (
           <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-slate-200">
@@ -227,7 +208,7 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
           </pre>
         ) : viewMode === 'split' ? (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <div className="rounded-lg border border-rose-500/30 bg-slate-900/70 p-2">
+            <div className="rounded-lg border border-rose-500/25 bg-[#11141c] p-2.5">
               <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-rose-300">
                 Local Raw (Stays in Browser)
               </p>
@@ -246,7 +227,7 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
                 )}
               </pre>
             </div>
-            <div className="rounded-lg border border-emerald-500/30 bg-slate-900/70 p-2">
+            <div className="rounded-lg border border-emerald-500/25 bg-[#11141c] p-2.5">
               <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
                 Sanitized Outbound (0 B Raw PII)
               </p>
@@ -274,57 +255,49 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
       </div>
 
       {/* Explicit Human Consent Gate */}
-      <div className="mt-3 space-y-2 border-t border-slate-800 pt-3">
-        <div className="flex items-center justify-between gap-2 text-[11px]">
-          <span className="inline-flex items-center gap-1 text-emerald-300">
+      <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
+        <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-300">
+          <span className="inline-flex items-center gap-1">
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
             <span>
-              Zero-Leak Check: {props.session.rawPiiSentBytes} B active PII ·{' '}
+              {props.session.rawPiiSentBytes} B PII ·{' '}
               {props.session.sanitizedPayload.imageBytesIncluded} B image
             </span>
           </span>
-          <span className="inline-flex items-center gap-1 text-slate-400">
-            <Lock className="h-3 w-3" aria-hidden="true" />
-            <span>Human Gate Active</span>
-          </span>
+          {!props.firebaseConfigured && (
+            <span className="text-slate-400">Cloud requires Spark .env</span>
+          )}
         </div>
-
-        <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-200">
-          <strong>Gemini Unpaid Tier Notice:</strong> Under Google&apos;s Unpaid Gemini API Terms
-          (outside EEA/UK/CH), escalated cloud prompts may be used for product improvement. Verify
-          that all sensitive identifiers are redacted above before approving cloud escalation.
-        </p>
 
         <button
           type="button"
           disabled={!canEscalate}
           onClick={props.onRunCloudEscalation}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-sky-400/50 bg-sky-500 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-md transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:border-slate-700 disabled:bg-slate-800 disabled:text-slate-400"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-sky-500 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-md transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-slate-500"
         >
           {props.isRunningCloudEscalation ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              <span>Escalating Sanitized Text via Firebase AI Logic...</span>
+              <span>Running Cloud Deep Audit…</span>
             </>
           ) : !props.isOnline ? (
             <>
               <Cloud className="h-4 w-4" aria-hidden="true" />
-              <span>Cloud Escalation Paused (Browser Offline)</span>
+              <span>Cloud Paused (Offline)</span>
             </>
           ) : (
             <>
               <Cloud className="h-4 w-4" aria-hidden="true" />
-              <span>Approve &amp; Escalate Sanitized Text to Cloud (PREFER_IN_CLOUD)</span>
+              <span>Approve &amp; Run Cloud Deep Audit</span>
             </>
           )}
         </button>
 
-        {!props.firebaseConfigured && (
-          <p className="text-[11px] text-amber-300">
-            Tip: Add Spark Free Tier <code>VITE_FIREBASE_*</code> vars to <code>.env</code> to call
-            live Cloud Gemini. Local Privacy Firewall + On-Device Nano work without it.
-          </p>
-        )}
+        <p className="text-[10px] leading-snug text-slate-500">
+          <strong className="text-slate-400">Gemini Unpaid Tier Notice:</strong> Free-tier cloud
+          prompts (outside EEA/UK/CH) may be used by Google for product improvement. Only masked
+          text above is sent.
+        </p>
       </div>
     </section>
   );

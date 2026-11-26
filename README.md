@@ -46,6 +46,11 @@ Runs:
 - `src/components/ErrorBoundary.tsx` & `src/components/ComplianceModal.tsx` — Crash recovery & Privacy/AI Transparency controls
 - `src/App.tsx` & `src/components/{InputPane,FirewallPane,AuditPane}.tsx` — Responsive 3-pane workbench
 
+## AI Usage Disclosure
+
+- **Runtime AI Models**: VaultDesk uses **Chrome Built-in AI (Gemini Nano)** on-device (`InferenceMode.PREFER_ON_DEVICE`) for local document triage and **Firebase AI Logic (Google AI Gemini Developer API)** (`InferenceMode.PREFER_IN_CLOUD`) for explicit user-approved cloud risk analysis on sanitized text only. Every AI output is clearly labeled with its `inferenceSource`.
+- **AI-Assisted Development**: Architecture refinement, TypeScript/React implementation, tests, and documentation were developed with AI coding assistance (**Google Antigravity** & **Google Gemini**) and reviewed, tested, and verified by the author.
+
 ## License & Privacy
 
 - **License**: [Apache-2.0](./LICENSE)
