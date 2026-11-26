@@ -1,0 +1,228 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { InferenceMode, InferenceSource, getGenerativeModel } from 'firebase/ai';
+import { type FirebaseRuntime } from '../firebaseClient';
+import { runCloudEscalation, runLocalTriage } from '../hybridRouter';
+import { buildFirewallSession } from '../piiFirewall';
+import { DEFAULT_REMOTE_CONFIG, NON_ADVICE_DISCLAIMER, type ValidatedImageArtifact } from '../schemas';
+
+vi.mock('firebase/ai', async () => {
+  const actual = await vi.importActual<typeof import('firebase/ai')>('firebase/ai');
+  return {
+    ...actual,
+    getGenerativeModel: vi.fn(),
+  };
+});
+
+function createMockRuntime(configured: boolean): FirebaseRuntime {
+  return {
+    configured,
+    app: null,
+    ai: configured ? ({} as FirebaseRuntime['ai']) : null,
+    appCheck: null,
+    remoteConfig: null,
+    appCheckStatus: configured ? 'active_debug_dev' : 'not_configured',
+    remoteConfigStatus: configured ? 'synced' : 'defaults',
+    remoteValues: DEFAULT_REMOTE_CONFIG,
+    statusMessage: configured ? 'Configured' : 'Unconfigured',
+  };
+}
+
+describe('hybridRouter', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(globalThis, 'LanguageModel');
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+  });
+
+  it('uses PREFER_ON_DEVICE and reports official ON_DEVICE inferenceSource when Nano is available', async () => {
+    Reflect.set(globalThis, 'LanguageModel', {
+      availability: vi.fn().mockResolvedValue('available'),
+      create: vi.fn(),
+    });
+
+    const mockGenerateContent = vi.fn().mockResolvedValue({
+      response: {
+        inferenceSource: InferenceSource.ON_DEVICE,
+        text: () =>
+          JSON.stringify({
+            documentType: 'Contract',
+            summary: 'Local Nano summary for [PERSON_1]',
+            urgency: 'high',
+            keyObservations: ['Indemnity clause flagged locally'],
+            recommendedNextStep: 'Inspect sanitized payload before cloud escalation.',
+          }),
+      },
+    });
+
+    vi.mocked(getGenerativeModel).mockReturnValue({
+      generateContent: mockGenerateContent,
+    } as unknown as ReturnType<typeof getGenerativeModel>);
+
+    const session = buildFirewallSession('Client: Alex Taylor\nEmail: alex.taylor@example.com');
+    const result = await runLocalTriage({
+      runtime: createMockRuntime(true),
+      session,
+      image: null,
+      allowCloudFallback: false,
+      remoteConfig: DEFAULT_REMOTE_CONFIG,
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.inferenceSource).toBe('on_device');
+      expect(result.data.aiGenerated).toBe(true);
+      expect(result.data.output.summary).not.toContain('Alex Taylor');
+    }
+    expect(getGenerativeModel).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ mode: InferenceMode.PREFER_ON_DEVICE }),
+    );
+  });
+
+  it('falls back honestly to local_deterministic_only when offline and Nano is unavailable', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    const session = buildFirewallSession('Client: Alex Taylor\nUnlimited indemnity applies.');
+
+    const result = await runLocalTriage({
+      runtime: createMockRuntime(false),
+      session,
+      image: null,
+      allowCloudFallback: false,
+      remoteConfig: DEFAULT_REMOTE_CONFIG,
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.inferenceSource).toBe('local_deterministic_only');
+      expect(result.data.aiGenerated).toBe(false);
+    }
+  });
+
+  it('blocks cloud escalation when browser is offline with OFFLINE_CLOUD_BLOCKED', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    const session = buildFirewallSession('Client: Alex Taylor\nUnlimited indemnity applies.');
+
+    const result = await runCloudEscalation({
+      runtime: createMockRuntime(true),
+      sanitizedPayload: session.sanitizedPayload,
+      remoteConfig: DEFAULT_REMOTE_CONFIG,
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe('OFFLINE_CLOUD_BLOCKED');
+    }
+  });
+
+  it('escalates sanitized payload via PREFER_IN_CLOUD and validates CloudRiskAudit with Zod', async () => {
+    const mockGenerateContent = vi.fn().mockResolvedValue({
+      response: {
+        inferenceSource: InferenceSource.IN_CLOUD,
+        text: () =>
+          JSON.stringify({
+            overallRisk: 'high',
+            riskScore: 78,
+            executiveSummary: 'High liability exposure for [PERSON_1].',
+            clauses: [
+              {
+                clauseTitle: 'Unlimited Indemnity',
+                severity: 'high',
+                summary: 'Unbounded indemnity burden on [PERSON_1].',
+                negotiationTip: 'Cap liability at fees paid.',
+                redactedTokensReferenced: ['[PERSON_1]'],
+              },
+            ],
+            missingContextWarnings: [],
+            disclaimer: NON_ADVICE_DISCLAIMER,
+          }),
+      },
+    });
+
+    vi.mocked(getGenerativeModel).mockReturnValue({
+      generateContent: mockGenerateContent,
+    } as unknown as ReturnType<typeof getGenerativeModel>);
+
+    const session = buildFirewallSession('Client: Alex Taylor\nEmail: alex.taylor@example.com');
+    const result = await runCloudEscalation({
+      runtime: createMockRuntime(true),
+      sanitizedPayload: session.sanitizedPayload,
+      remoteConfig: DEFAULT_REMOTE_CONFIG,
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.inferenceSource).toBe('in_cloud');
+      expect(result.data.audit.overallRisk).toBe('high');
+      expect(result.data.audit.riskScore).toBe(78);
+    }
+    expect(getGenerativeModel).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ mode: InferenceMode.PREFER_IN_CLOUD }),
+    );
+  });
+
+  it('uses ONLY_ON_DEVICE when an image artifact is attached so images never fall back to cloud', async () => {
+    Reflect.set(globalThis, 'LanguageModel', {
+      availability: vi.fn().mockResolvedValue('available'),
+      create: vi.fn(),
+    });
+
+    const mockGenerateContent = vi.fn().mockResolvedValue({
+      response: {
+        inferenceSource: InferenceSource.ON_DEVICE,
+        text: () =>
+          JSON.stringify({
+            documentType: 'Receipt Image',
+            summary: 'Local image scan for [PERSON_1]',
+            urgency: 'medium',
+            keyObservations: ['Total $142.00 extracted locally'],
+            recommendedNextStep: 'Verify receipt locally.',
+          }),
+      },
+    });
+
+    vi.mocked(getGenerativeModel).mockReturnValue({
+      generateContent: mockGenerateContent,
+    } as unknown as ReturnType<typeof getGenerativeModel>);
+
+    const session = buildFirewallSession('Cardholder: Casey Rivera');
+    const image: ValidatedImageArtifact = {
+      name: 'receipt.png',
+      mimeType: 'image/png',
+      sizeBytes: 68,
+      base64Data: 'iVBORw0KGgo=',
+    };
+
+    const result = await runLocalTriage({
+      runtime: createMockRuntime(true),
+      session,
+      image,
+      allowCloudFallback: true,
+      remoteConfig: DEFAULT_REMOTE_CONFIG,
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.inferenceSource).toBe('on_device');
+      expect(result.data.imageAnalyzedOnDevice).toBe(true);
+    }
+    expect(getGenerativeModel).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ mode: InferenceMode.ONLY_ON_DEVICE }),
+    );
+  });
+
+  it('rejects empty sanitized payload before invoking Cloud Escalation', async () => {
+    const emptySession = buildFirewallSession('   ');
+    const result = await runCloudEscalation({
+      runtime: createMockRuntime(true),
+      sanitizedPayload: emptySession.sanitizedPayload,
+      remoteConfig: DEFAULT_REMOTE_CONFIG,
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe('INVALID_INPUT');
+    }
+  });
+});

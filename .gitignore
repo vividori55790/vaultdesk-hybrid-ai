@@ -25,3 +25,6 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+
+# Antigravity SDK Runner Logs
+.antigravity_runs/

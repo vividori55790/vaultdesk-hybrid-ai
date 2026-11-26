@@ -1,0 +1,570 @@
+import {
+  getGenerativeModel,
+  InferenceMode,
+  InferenceSource,
+  Schema,
+  type AI,
+  type InlineDataPart,
+  type Part,
+} from 'firebase/ai';
+import { runDeterministicTriage } from './deterministicTriage';
+import { err, makeError, ok, runWithTimeout, sanitizeErrorText, type AppError, type Result } from './errors';
+import { type FirebaseRuntime } from './firebaseClient';
+import { type FirewallSession, type SanitizedPayload } from './piiFirewall';
+import {
+  CloudRiskAuditSchema,
+  LocalTriageOutputSchema,
+  NON_ADVICE_DISCLAIMER,
+  ON_DEVICE_MAX_TOKENS,
+  parseModelJsonWithSchema,
+  truncateTextForTokenLimit,
+  type CloudRiskAudit,
+  type LocalTriageOutput,
+  type RemoteConfigValues,
+  type ValidatedImageArtifact,
+} from './schemas';
+
+export type VaultInferenceSource = 'on_device' | 'in_cloud' | 'local_deterministic_only';
+
+export type NanoAvailabilityState =
+  | 'available'
+  | 'downloadable'
+  | 'downloading'
+  | 'unavailable'
+  | 'unsupported_browser';
+
+export interface LocalTriageResult {
+  readonly output: LocalTriageOutput;
+  readonly inferenceSource: VaultInferenceSource;
+  readonly modelName: string;
+  readonly latencyMs: number;
+  readonly truncatedForTokenBudget: boolean;
+  readonly imageAnalyzedOnDevice: boolean;
+  readonly aiGenerated: boolean;
+  readonly generatedAtIso: string;
+  readonly disclaimer: string;
+}
+
+export interface CloudEscalationResult {
+  readonly audit: CloudRiskAudit;
+  readonly inferenceSource: VaultInferenceSource;
+  readonly modelName: string;
+  readonly latencyMs: number;
+  readonly aiGenerated: true;
+  readonly generatedAtIso: string;
+  readonly disclaimer: string;
+}
+
+interface ChromeLanguageModelSession {
+  prompt(
+    input:
+      | string
+      | Array<{
+          readonly role: 'user' | 'system';
+          readonly content: Array<{
+            readonly type: 'text' | 'image';
+            readonly value: string | Blob;
+          }>;
+        }>,
+    options?: { readonly responseConstraint?: object; readonly signal?: AbortSignal },
+  ): Promise<string>;
+  destroy?: () => void;
+}
+
+interface ChromeLanguageModelApi {
+  availability(options?: {
+    readonly expectedInputs?: ReadonlyArray<{ readonly type: 'text' | 'image'; readonly languages?: string[] }>;
+  }): Promise<'available' | 'downloadable' | 'downloading' | 'unavailable'>;
+  create(options?: {
+    readonly expectedInputs?: ReadonlyArray<{ readonly type: 'text' | 'image'; readonly languages?: string[] }>;
+    readonly expectedOutputs?: ReadonlyArray<{ readonly type: 'text'; readonly languages?: string[] }>;
+    readonly monitor?: (monitor: {
+      addEventListener(
+        type: 'downloadprogress',
+        listener: (event: { readonly loaded: number }) => void,
+      ): void;
+    }) => void;
+    readonly signal?: AbortSignal;
+  }): Promise<ChromeLanguageModelSession>;
+}
+
+function isChromeLanguageModelApi(candidate: unknown): candidate is ChromeLanguageModelApi {
+  if (typeof candidate !== 'function' && (typeof candidate !== 'object' || candidate === null)) {
+    return false;
+  }
+  return (
+    typeof Reflect.get(candidate, 'availability') === 'function' &&
+    typeof Reflect.get(candidate, 'create') === 'function'
+  );
+}
+
+function getChromeLanguageModelApi(): ChromeLanguageModelApi | null {
+  const candidate: unknown = Reflect.get(globalThis, 'LanguageModel');
+  return isChromeLanguageModelApi(candidate) ? candidate : null;
+}
+
+const LOCAL_TRIAGE_FIREBASE_SCHEMA = Schema.object({
+  properties: {
+    documentType: Schema.string(),
+    summary: Schema.string(),
+    urgency: Schema.enumString({ enum: ['low', 'medium', 'high'] }),
+    keyObservations: Schema.array({ items: Schema.string() }),
+    recommendedNextStep: Schema.string(),
+  },
+});
+
+const LOCAL_TRIAGE_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    documentType: { type: 'string' },
+    summary: { type: 'string' },
+    urgency: { type: 'string', enum: ['low', 'medium', 'high'] },
+    keyObservations: { type: 'array', items: { type: 'string' } },
+    recommendedNextStep: { type: 'string' },
+  },
+  required: ['documentType', 'summary', 'urgency', 'keyObservations', 'recommendedNextStep'],
+};
+
+const CLOUD_RISK_AUDIT_FIREBASE_SCHEMA = Schema.object({
+  properties: {
+    overallRisk: Schema.enumString({ enum: ['low', 'medium', 'high', 'critical'] }),
+    riskScore: Schema.number(),
+    executiveSummary: Schema.string(),
+    clauses: Schema.array({
+      items: Schema.object({
+        properties: {
+          clauseTitle: Schema.string(),
+          severity: Schema.enumString({ enum: ['low', 'medium', 'high', 'critical'] }),
+          summary: Schema.string(),
+          negotiationTip: Schema.string(),
+          redactedTokensReferenced: Schema.array({ items: Schema.string() }),
+        },
+      }),
+    }),
+    missingContextWarnings: Schema.array({ items: Schema.string() }),
+    disclaimer: Schema.string(),
+  },
+});
+
+export async function probeOnDeviceNanoAvailability(
+  includeImage = false,
+): Promise<NanoAvailabilityState> {
+  const api = getChromeLanguageModelApi();
+  if (api === null) {
+    return 'unsupported_browser';
+  }
+  try {
+    const expectedInputs: Array<{ type: 'text' | 'image'; languages?: string[] }> = includeImage
+      ? [{ type: 'text', languages: ['en'] }, { type: 'image' }]
+      : [{ type: 'text', languages: ['en'] }];
+    const state = await api.availability({ expectedInputs });
+    return state;
+  } catch (caught: unknown) {
+    const msg = caught instanceof Error ? sanitizeErrorText(caught.message) : 'Probe error';
+    console.info('[VaultDesk Nano availability probe]', msg);
+    return 'unavailable';
+  }
+}
+
+/**
+ * Triggers Chrome Gemini Nano download/warmup using user activation (button click).
+ */
+export async function initializeOnDeviceModel(
+  runtime: FirebaseRuntime,
+  onProgress: (pct: number) => void,
+): Promise<Result<NanoAvailabilityState, AppError>> {
+  const availability = await probeOnDeviceNanoAvailability(true);
+  if (availability === 'unsupported_browser') {
+    return err(
+      makeError(
+        'NANO_UNAVAILABLE',
+        'Chrome Built-in AI Prompt API (LanguageModel) is not available in this browser.',
+        'Use Chrome Desktop v139+ with #prompt-api-for-gemini-nano-multimodal-input enabled, or proceed with Deterministic Local Firewall + Cloud Escalation.',
+        false,
+      ),
+    );
+  }
+
+  try {
+    if (runtime.ai !== null) {
+      const model = getGenerativeModel(runtime.ai, {
+        mode: InferenceMode.PREFER_ON_DEVICE,
+        onDeviceParams: {
+          createOptions: {
+            expectedInputs: [{ type: 'text', languages: ['en'] }, { type: 'image' }],
+            expectedOutputs: [{ type: 'text', languages: ['en'] }],
+          },
+        },
+      });
+      await model.initializeDeviceModel((progressValue) => {
+        const clamped = Math.max(0, Math.min(100, Math.round(progressValue * 100)));
+        onProgress(clamped);
+      });
+      const updated = await probeOnDeviceNanoAvailability(true);
+      return ok(updated);
+    }
+
+    const api = getChromeLanguageModelApi();
+    if (api === null) {
+      return err(
+        makeError(
+          'NANO_UNAVAILABLE',
+          'Chrome Prompt API is unavailable.',
+          'Continue with Deterministic Local Firewall.',
+          false,
+        ),
+      );
+    }
+    const session = await api.create({
+      expectedInputs: [{ type: 'text', languages: ['en'] }, { type: 'image' }],
+      expectedOutputs: [{ type: 'text', languages: ['en'] }],
+      monitor(m) {
+        m.addEventListener('downloadprogress', (event) => {
+          const clamped = Math.max(0, Math.min(100, Math.round(event.loaded * 100)));
+          onProgress(clamped);
+        });
+      },
+    });
+    session.destroy?.();
+    const updated = await probeOnDeviceNanoAvailability(true);
+    return ok(updated);
+  } catch (caught: unknown) {
+    const msg = caught instanceof Error ? sanitizeErrorText(caught.message) : 'Initialization failed';
+    return err(
+      makeError(
+        'NANO_UNAVAILABLE',
+        `Unable to initialize on-device Gemini Nano: ${msg}`,
+        'Ensure Chrome Desktop v139+ flags are enabled and sufficient disk space is free.',
+        true,
+      ),
+    );
+  }
+}
+
+function mapSdkInferenceSource(source: InferenceSource | undefined): VaultInferenceSource {
+  if (source === InferenceSource.ON_DEVICE) {
+    return 'on_device';
+  }
+  if (source === InferenceSource.IN_CLOUD) {
+    return 'in_cloud';
+  }
+  return 'local_deterministic_only';
+}
+
+function buildLocalTriagePrompt(sanitizedText: string, hasImage: boolean): string {
+  const imageInstruction = hasImage
+    ? 'An image of a document/receipt is attached locally. Extract its key non-PII facts (line items, totals, deadlines, anomalies) without repeating raw card numbers or personal identifiers.'
+    : 'Analyze the sanitized document text below.';
+
+  return [
+    'You are VaultDesk Local Privacy Triage Assistant.',
+    imageInstruction,
+    'Respond strictly with valid JSON matching keys: documentType, summary, urgency ("low"|"medium"|"high"), keyObservations (array of 2-5 concise strings), recommendedNextStep.',
+    'Do NOT give formal legal, medical, or financial advice; provide informational risk triage only.',
+    '--- SANITIZED DOCUMENT ---',
+    sanitizedText,
+  ].join('\n\n');
+}
+
+function base64ToBlob(base64: string, mimeType: string): Blob {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType });
+}
+
+export interface RunLocalTriageParams {
+  readonly runtime: FirebaseRuntime;
+  readonly session: FirewallSession;
+  readonly image: ValidatedImageArtifact | null;
+  readonly allowCloudFallback: boolean;
+  readonly remoteConfig: RemoteConfigValues;
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * Executes privacy-first local document triage (`PREFER_ON_DEVICE`).
+ * Privacy Guarantee:
+ * - Never sends raw PII text (always uses `session.sanitizedPayload.sanitizedText`).
+ * - Never sends uploaded images to cloud fallback; images are only processed when on-device Nano is available.
+ * - Falls back cleanly to transparent `local_deterministic_only` if Nano is unavailable and cloud fallback is unapproved or offline.
+ */
+export async function runLocalTriage(
+  params: RunLocalTriageParams,
+): Promise<Result<LocalTriageResult, AppError>> {
+  const startedAt = performance.now();
+  const hasImage = params.image !== null;
+  const tokenCap = Math.min(params.remoteConfig.onDeviceTokenLimit, ON_DEVICE_MAX_TOKENS);
+  const trimmed = truncateTextForTokenLimit(
+    params.session.sanitizedPayload.sanitizedText,
+    hasImage,
+    tokenCap,
+  );
+  const promptText = buildLocalTriagePrompt(trimmed.text, hasImage);
+  const nanoState = await probeOnDeviceNanoAvailability(hasImage);
+  const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+
+  // Path 1: Firebase AI Logic (`PREFER_ON_DEVICE` for text, `ONLY_ON_DEVICE` when an image is attached
+  // so an image can NEVER silently fall back to cloud if on-device inference throws at runtime).
+  const canUseFirebaseHybrid =
+    params.runtime.ai !== null &&
+    (nanoState === 'available' || (params.allowCloudFallback && isOnline && !hasImage));
+
+  if (canUseFirebaseHybrid && params.runtime.ai !== null) {
+    const ai: AI = params.runtime.ai;
+    const selectedMode = hasImage ? InferenceMode.ONLY_ON_DEVICE : InferenceMode.PREFER_ON_DEVICE;
+    const model = getGenerativeModel(
+      ai,
+      hasImage
+        ? {
+            mode: selectedMode,
+            onDeviceParams: {
+              createOptions: {
+                expectedInputs: [{ type: 'text', languages: ['en'] }, { type: 'image' }],
+                expectedOutputs: [{ type: 'text', languages: ['en'] }],
+              },
+              promptOptions: {
+                responseConstraint: LOCAL_TRIAGE_FIREBASE_SCHEMA,
+              },
+            },
+          }
+        : {
+            mode: selectedMode,
+            inCloudParams: {
+              model: params.remoteConfig.cloudModel,
+              generationConfig: {
+                responseMimeType: 'application/json',
+                responseSchema: LOCAL_TRIAGE_FIREBASE_SCHEMA,
+                temperature: 0.2,
+              },
+            },
+            onDeviceParams: {
+              createOptions: {
+                expectedInputs: [{ type: 'text', languages: ['en'] }],
+                expectedOutputs: [{ type: 'text', languages: ['en'] }],
+              },
+              promptOptions: {
+                responseConstraint: LOCAL_TRIAGE_FIREBASE_SCHEMA,
+              },
+            },
+          },
+    );
+
+    const parts: Array<string | Part> = [promptText];
+    if (params.image !== null && nanoState === 'available') {
+      const imagePart: InlineDataPart = {
+        type: 'inlineData',
+        inlineData: {
+          data: params.image.base64Data,
+          mimeType: params.image.mimeType,
+        },
+      };
+      parts.push(imagePart);
+    }
+
+    const aiCall = await runWithTimeout(
+      (sig) => model.generateContent(parts.length === 1 ? promptText : parts, { signal: sig }),
+      params.remoteConfig.onDeviceTimeoutMs,
+      params.signal,
+    );
+
+    if (aiCall.ok) {
+      const parsed = parseModelJsonWithSchema(aiCall.data.response.text(), LocalTriageOutputSchema);
+      if (parsed.ok) {
+        const source = mapSdkInferenceSource(aiCall.data.response.inferenceSource);
+        return ok({
+          output: parsed.data,
+          inferenceSource: source,
+          modelName:
+            source === 'on_device'
+              ? 'Chrome Gemini Nano (Firebase AI Logic PREFER_ON_DEVICE)'
+              : `${params.remoteConfig.cloudModel} (Firebase AI Logic Fallback)`,
+          latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
+          truncatedForTokenBudget: trimmed.truncated,
+          imageAnalyzedOnDevice: hasImage && source === 'on_device',
+          aiGenerated: true,
+          generatedAtIso: new Date().toISOString(),
+          disclaimer: NON_ADVICE_DISCLAIMER,
+        });
+      }
+      // If schema failed on Nano, fall through cleanly to deterministic triage rather than crashing
+      console.info('[VaultDesk LocalTriage schema fallback]', parsed.error.message);
+    }
+  }
+
+  // Path 2: Direct Chrome Built-in AI (`LanguageModel`) when Firebase `.env` is unconfigured & Nano is available
+  if (nanoState === 'available') {
+    const chromeApi = getChromeLanguageModelApi();
+    if (chromeApi !== null) {
+      const directResult = await runWithTimeout(async (sig) => {
+        const session = await chromeApi.create({
+          expectedInputs: hasImage
+            ? [{ type: 'text', languages: ['en'] }, { type: 'image' }]
+            : [{ type: 'text', languages: ['en'] }],
+          expectedOutputs: [{ type: 'text', languages: ['en'] }],
+          signal: sig,
+        });
+        try {
+          if (params.image !== null) {
+            const blob = base64ToBlob(params.image.base64Data, params.image.mimeType);
+            return await session.prompt(
+              [
+                {
+                  role: 'user',
+                  content: [
+                    { type: 'text', value: promptText },
+                    { type: 'image', value: blob },
+                  ],
+                },
+              ],
+              { responseConstraint: LOCAL_TRIAGE_JSON_SCHEMA, signal: sig },
+            );
+          }
+          return await session.prompt(promptText, {
+            responseConstraint: LOCAL_TRIAGE_JSON_SCHEMA,
+            signal: sig,
+          });
+        } finally {
+          session.destroy?.();
+        }
+      }, params.remoteConfig.onDeviceTimeoutMs, params.signal);
+
+      if (directResult.ok) {
+        const parsed = parseModelJsonWithSchema(directResult.data, LocalTriageOutputSchema);
+        if (parsed.ok) {
+          return ok({
+            output: parsed.data,
+            inferenceSource: 'on_device',
+            modelName: 'Chrome Gemini Nano (Prompt API On-Device)',
+            latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
+            truncatedForTokenBudget: trimmed.truncated,
+            imageAnalyzedOnDevice: hasImage,
+            aiGenerated: true,
+            generatedAtIso: new Date().toISOString(),
+            disclaimer: NON_ADVICE_DISCLAIMER,
+          });
+        }
+      }
+    }
+  }
+
+  // Path 3: Honest Deterministic Fallback (`local_deterministic_only`)
+  const deterministic = runDeterministicTriage(params.session, hasImage);
+  return ok({
+    output: deterministic,
+    inferenceSource: 'local_deterministic_only',
+    modelName: 'Deterministic Local Privacy Firewall (Offline / Nano Fallback)',
+    latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
+    truncatedForTokenBudget: trimmed.truncated,
+    imageAnalyzedOnDevice: false,
+    aiGenerated: false,
+    generatedAtIso: new Date().toISOString(),
+    disclaimer: NON_ADVICE_DISCLAIMER,
+  });
+}
+
+export interface RunCloudEscalationParams {
+  readonly runtime: FirebaseRuntime;
+  readonly sanitizedPayload: SanitizedPayload; // Compile-time branded type! Raw PII strings rejected by tsc.
+  readonly remoteConfig: RemoteConfigValues;
+  readonly signal?: AbortSignal;
+}
+
+function buildCloudEscalationPrompt(payload: SanitizedPayload): string {
+  return [
+    'You are VaultDesk Cloud Deep Risk Auditor.',
+    'Analyze the ALREADY-SANITIZED document text below. Sensitive identifiers have been replaced with tokens like [PERSON_1], [EMAIL_1], [IBAN_1], [CARD_1], [CUSTOM_1].',
+    'Preserve those exact placeholder tokens in `redactedTokensReferenced` and in your explanations so the client browser can locally re-hydrate context.',
+    'Return ONLY valid JSON matching the schema with: overallRisk ("low"|"medium"|"high"|"critical"), riskScore (0-100), executiveSummary, clauses (array of { clauseTitle, severity, summary, negotiationTip, redactedTokensReferenced }), missingContextWarnings, and disclaimer.',
+    `Always set disclaimer to: "${NON_ADVICE_DISCLAIMER}"`,
+    '--- SANITIZED PAYLOAD (0 B RAW PII / 0 B IMAGE) ---',
+    payload.sanitizedText,
+  ].join('\n\n');
+}
+
+/**
+ * Escalates ONLY a compile-time branded `SanitizedPayload` to Cloud Gemini via
+ * Firebase AI Logic (`InferenceMode.PREFER_IN_CLOUD`) + App Check.
+ */
+export async function runCloudEscalation(
+  params: RunCloudEscalationParams,
+): Promise<Result<CloudEscalationResult, AppError>> {
+  if (params.sanitizedPayload.sanitizedText.trim().length === 0) {
+    return err(
+      makeError(
+        'INVALID_INPUT',
+        'Sanitized payload text is empty; nothing to escalate.',
+        'Paste or load a document before approving cloud escalation.',
+        false,
+      ),
+    );
+  }
+
+  const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+  if (!isOnline) {
+    return err(
+      makeError(
+        'OFFLINE_CLOUD_BLOCKED',
+        'Browser is currently offline. Cloud escalation is blocked to protect workflow integrity.',
+        'Reconnect to the internet to run Cloud Escalation, or continue using On-Device / Deterministic Triage.',
+        true,
+      ),
+    );
+  }
+
+  if (!params.runtime.configured || params.runtime.ai === null) {
+    return err(
+      makeError(
+        'FIREBASE_NOT_CONFIGURED',
+        'Firebase Web configuration is not present in .env, so Cloud Escalation cannot contact Firebase AI Logic.',
+        'Add your Spark Free Tier VITE_FIREBASE_* keys to .env (no billing card needed) and reload.',
+        false,
+      ),
+    );
+  }
+
+  const startedAt = performance.now();
+  const model = getGenerativeModel(params.runtime.ai, {
+    mode: InferenceMode.PREFER_IN_CLOUD,
+    inCloudParams: {
+      model: params.remoteConfig.cloudModel,
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseSchema: CLOUD_RISK_AUDIT_FIREBASE_SCHEMA,
+        temperature: 0.2,
+      },
+    },
+  });
+
+  const prompt = buildCloudEscalationPrompt(params.sanitizedPayload);
+  const aiCall = await runWithTimeout(
+    (sig) => model.generateContent(prompt, { signal: sig }),
+    params.remoteConfig.cloudTimeoutMs,
+    params.signal,
+  );
+
+  if (!aiCall.ok) {
+    return err(aiCall.error);
+  }
+
+  const parsed = parseModelJsonWithSchema(aiCall.data.response.text(), CloudRiskAuditSchema);
+  if (!parsed.ok) {
+    return err(parsed.error);
+  }
+
+  const source = mapSdkInferenceSource(aiCall.data.response.inferenceSource);
+  return ok({
+    audit: {
+      ...parsed.data,
+      disclaimer: NON_ADVICE_DISCLAIMER,
+    },
+    inferenceSource: source === 'local_deterministic_only' ? 'in_cloud' : source,
+    modelName: params.remoteConfig.cloudModel,
+    latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
+    aiGenerated: true,
+    generatedAtIso: new Date().toISOString(),
+    disclaimer: NON_ADVICE_DISCLAIMER,
+  });
+}
