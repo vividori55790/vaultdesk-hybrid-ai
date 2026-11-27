@@ -12,7 +12,16 @@ export type PiiCategory =
   | 'CARD'
   | 'IBAN'
   | 'PERSON'
+  | 'ORG'
+  | 'PROJECT'
+  | 'ADDRESS'
+  | 'ID'
   | 'CUSTOM';
+
+export interface ManualRedactionRule {
+  readonly term: string;
+  readonly category?: PiiCategory;
+}
 
 export interface RedactionEntry {
   readonly token: string;
@@ -138,18 +147,23 @@ function collectRegexMatches(
   return results;
 }
 
-function detectAllCandidates(text: string, manualTerms: readonly string[]): RawMatch[] {
+function detectAllCandidates(
+  text: string,
+  manualTerms: readonly (string | ManualRedactionRule)[],
+): RawMatch[] {
   const candidates: RawMatch[] = [];
 
   // 1. Custom manual terms (highest priority so user overrides always win)
-  for (const rawTerm of manualTerms) {
-    const term = rawTerm.trim();
+  for (const rawEntry of manualTerms) {
+    const term = (typeof rawEntry === 'string' ? rawEntry : rawEntry.term).trim();
+    const category: PiiCategory =
+      typeof rawEntry === 'string' ? 'CUSTOM' : (rawEntry.category ?? 'CUSTOM');
     if (term.length < 2) {
       continue;
     }
     const escaped = escapeRegExp(term);
     candidates.push(
-      ...collectRegexMatches(text, new RegExp(escaped, 'gi'), 'CUSTOM', 100, 'manual'),
+      ...collectRegexMatches(text, new RegExp(escaped, 'gi'), category, 100, 'manual'),
     );
   }
 
@@ -276,10 +290,13 @@ function detectAllCandidates(text: string, manualTerms: readonly string[]): RawM
 }
 
 function selectNonOverlappingMatches(candidates: readonly RawMatch[]): RawMatch[] {
+  // Priority DESC first so user manual rules (priority 100) ALWAYS win over overlapping auto matches,
+  // regardless of which match begins earlier in the string.
   const sorted = [...candidates].sort((a, b) => {
-    if (a.start !== b.start) return a.start - b.start;
     if (a.priority !== b.priority) return b.priority - a.priority;
-    return b.end - b.start - (a.end - a.start);
+    const lenDiff = b.end - b.start - (a.end - a.start);
+    if (lenDiff !== 0) return lenDiff;
+    return a.start - b.start;
   });
 
   const accepted: RawMatch[] = [];
@@ -291,6 +308,7 @@ function selectNonOverlappingMatches(candidates: readonly RawMatch[]): RawMatch[
       accepted.push(candidate);
     }
   }
+  accepted.sort((a, b) => a.start - b.start);
   return accepted;
 }
 
@@ -303,6 +321,10 @@ function emptyCategoryCounts(): Record<PiiCategory, number> {
     CARD: 0,
     IBAN: 0,
     PERSON: 0,
+    ORG: 0,
+    PROJECT: 0,
+    ADDRESS: 0,
+    ID: 0,
     CUSTOM: 0,
   };
 }
@@ -336,7 +358,7 @@ export function verifyZeroLeak(
  */
 export function buildFirewallSession(
   rawText: string,
-  manualTerms: readonly string[] = [],
+  manualTerms: readonly (string | ManualRedactionRule)[] = [],
   disabledTokens: ReadonlySet<string> = new Set<string>(),
 ): FirewallSession {
   const candidates = detectAllCandidates(rawText, manualTerms);
@@ -488,7 +510,8 @@ export function rehydrateText(
     };
   }
 
-  const tokenRegex = /\[(?:EMAIL|PHONE|SSN|KR_RRN|CARD|IBAN|PERSON|CUSTOM)_\d+\]/g;
+  const tokenRegex =
+    /\[(?:EMAIL|PHONE|SSN|KR_RRN|CARD|IBAN|PERSON|ORG|PROJECT|ADDRESS|ID|CUSTOM)_\d+\]/g;
   const segments: RehydratedSegment[] = [];
   let fullText = '';
   let cursor = 0;

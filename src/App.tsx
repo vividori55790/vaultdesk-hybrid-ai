@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   ArrowRight,
-  CheckCircle2,
-  FileImage,
   FileLock2,
-  FileText,
   Info,
   Shield,
   ShieldCheck,
@@ -20,7 +16,6 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { FirewallPane } from './components/FirewallPane';
 import { HeroPrivacyShowcase } from './components/HeroPrivacyShowcase';
 import { InputPane } from './components/InputPane';
-import { PrivacyBoundaryIndicator } from './components/PrivacyBoundaryIndicator';
 import { TelemetryHud } from './components/TelemetryHud';
 import { makeError, type AppError } from './lib/errors';
 import { buildProvenanceReport, formatReportAsMarkdown } from './lib/exportReport';
@@ -34,10 +29,15 @@ import {
   type CloudEscalationResult,
   type LocalTriageResult,
   type NanoAvailabilityState,
+  type OnDeviceProgressEvent,
   type SemanticRedactionSuggestion,
   type VaultInferenceSource,
 } from './lib/hybridRouter';
-import { buildFirewallSession } from './lib/piiFirewall';
+import {
+  buildFirewallSession,
+  type ManualRedactionRule,
+  type PiiCategory,
+} from './lib/piiFirewall';
 import {
   SYNTHETIC_SAMPLES,
   createSyntheticReceiptPngFile,
@@ -128,7 +128,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [activeSampleId, setActiveSampleId] = useState<SyntheticSampleDoc['id'] | null>(null);
   const [suggestedManualTerm, setSuggestedManualTerm] = useState<string | null>(null);
-  const [manualTerms, setManualTerms] = useState<string[]>([]);
+  const [manualRules, setManualRules] = useState<ManualRedactionRule[]>([]);
   const [aiMaskSuggestions, setAiMaskSuggestions] = useState<
     readonly SemanticRedactionSuggestion[]
   >([]);
@@ -148,6 +148,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
 
   const [isRunningLocalTriage, setIsRunningLocalTriage] = useState(false);
   const [isRunningCloudEscalation, setIsRunningCloudEscalation] = useState(false);
+  const [livePhase, setLivePhase] = useState<OnDeviceProgressEvent['phase'] | null>(null);
   const [livePhaseDetail, setLivePhaseDetail] = useState('');
   const [liveStreamText, setLiveStreamText] = useState('');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -209,8 +210,8 @@ function VaultDeskWorkbench(): React.JSX.Element {
   }, []);
 
   const firewallSession = useMemo(
-    () => buildFirewallSession(rawText, manualTerms, disabledTokens),
-    [rawText, manualTerms, disabledTokens],
+    () => buildFirewallSession(rawText, manualRules, disabledTokens),
+    [rawText, manualRules, disabledTokens],
   );
 
   const tokenBudget = useMemo(
@@ -262,7 +263,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
     setWorkspaceOpen(false);
     setActiveSampleId(null);
     setSuggestedManualTerm(null);
-    setManualTerms([]);
+    setManualRules([]);
     setAiMaskSuggestions([]);
     setAiMaskSource(null);
     setDisabledTokens(new Set());
@@ -285,7 +286,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
     setActiveStep('document');
     setActiveSampleId(sample.id);
     setSuggestedManualTerm(sample.suggestedManualTerm);
-    setManualTerms([]);
+    setManualRules([]);
     setAiMaskSuggestions([]);
     setAiMaskSource(null);
     setDisabledTokens(new Set());
@@ -450,22 +451,12 @@ function VaultDeskWorkbench(): React.JSX.Element {
 
     setActiveError(null);
     setLiveStreamText('');
+    setLivePhase('probing');
     setLivePhaseDetail('Probing Chrome Built-in AI (Gemma 4 / Nano)…');
     setIsRunningLocalTriage(true);
     setActiveStep('audit');
     const maskedCount = firewallSession.sanitizedPayload.redactionCount;
-    setTraceSteps([
-      {
-        label: '1. Local PII Firewall',
-        detail: `Masked ${maskedCount} sensitive item(s) · 0 B raw PII / 0 B image sent.`,
-        status: 'done',
-      },
-      {
-        label: '2. On-Device GPU Model',
-        detail: `Checking Chrome Built-in AI (${nanoState})…`,
-        status: 'active',
-      },
-    ]);
+    setTraceSteps([]);
 
     void (async () => {
       const result = await runLocalTriage({
@@ -477,41 +468,22 @@ function VaultDeskWorkbench(): React.JSX.Element {
         signal: controller.signal,
         onProgress: (ev) => {
           if (controller.signal.aborted) return;
+          setLivePhase(ev.phase);
           setLivePhaseDetail(ev.detail);
           if (ev.streamedText !== undefined) {
             setLiveStreamText(ev.streamedText);
           }
-          const stageLabel =
-            ev.phase === 'loading_gpu'
-              ? '2. Loading GPU Model'
-              : ev.phase === 'prefill'
-                ? '3. Prompt Prefill (KV Cache)'
-                : ev.phase === 'generating'
-                  ? '4. Live GPU Token Generation'
-                  : ev.phase === 'validating'
-                    ? '5. Validating Output & 0 B PII'
-                    : '2. Probing Chrome Built-in AI';
-          setTraceSteps([
-            {
-              label: '1. Local PII Firewall',
-              detail: `Masked ${maskedCount} sensitive item(s) · 0 B raw PII / 0 B image sent.`,
-              status: 'done',
-            },
-            {
-              label: stageLabel,
-              detail: ev.detail,
-              status: 'active',
-            },
-          ]);
         },
       });
 
       if (controller.signal.aborted) {
         setIsRunningLocalTriage(false);
+        setLivePhase(null);
         return;
       }
 
       setIsRunningLocalTriage(false);
+      setLivePhase(null);
       if (result.ok) {
         playVelvetChime();
         setLocalTriage(result.data);
@@ -540,7 +512,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
         setTraceSteps([
           {
             label: '1. Local PII Firewall',
-            detail: `Masked ${firewallSession.sanitizedPayload.redactionCount} sensitive item(s) · 0 B raw PII / 0 B image leaked.`,
+            detail: `Masked ${maskedCount} sensitive item(s) · 0 B raw PII / 0 B image leaked.`,
             status: 'done',
           },
           engineStep,
@@ -655,18 +627,23 @@ function VaultDeskWorkbench(): React.JSX.Element {
     })();
   }, [firewallSession, runtime]);
 
-  const handleAddManualTerm = useCallback((term: string): void => {
-    const clean = term.trim();
-    if (clean.length < 2) return;
-    setManualTerms((prev) =>
-      prev.some((existing) => existing.toLowerCase() === clean.toLowerCase())
-        ? prev
-        : [...prev, clean],
-    );
-    setAiMaskSuggestions((prev) =>
-      prev.filter((item) => item.term.toLowerCase() !== clean.toLowerCase()),
-    );
-  }, []);
+  const handleAddManualTerm = useCallback(
+    (term: string, category: PiiCategory = 'CUSTOM'): void => {
+      const clean = term.trim();
+      if (clean.length < 2) return;
+      setManualRules((prev) => {
+        const idx = prev.findIndex((existing) => existing.term.toLowerCase() === clean.toLowerCase());
+        if (idx >= 0) {
+          return prev.map((item, i) => (i === idx ? { term: item.term, category } : item));
+        }
+        return [...prev, { term: clean, category }];
+      });
+      setAiMaskSuggestions((prev) =>
+        prev.filter((item) => item.term.toLowerCase() !== clean.toLowerCase()),
+      );
+    },
+    [],
+  );
 
   const handleSuggestAiMasks = useCallback((): void => {
     if (isSuggestingMasks || firewallSession.sanitizedPayload.sanitizedText.trim().length === 0) {
@@ -677,7 +654,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
     void (async () => {
       const res = await suggestSemanticRedactionsOnDevice(
         firewallSession.sanitizedPayload.sanitizedText,
-        manualTerms,
+        manualRules.map((r) => r.term),
       );
       setIsSuggestingMasks(false);
       if (res.ok) {
@@ -692,10 +669,10 @@ function VaultDeskWorkbench(): React.JSX.Element {
         setActiveError(res.error);
       }
     })();
-  }, [firewallSession.sanitizedPayload.sanitizedText, isSuggestingMasks, manualTerms]);
+  }, [firewallSession.sanitizedPayload.sanitizedText, isSuggestingMasks, manualRules]);
 
   const handleRemoveManualTerm = useCallback((term: string): void => {
-    setManualTerms((prev) => prev.filter((item) => item !== term));
+    setManualRules((prev) => prev.filter((item) => item.term !== term));
   }, []);
 
   const handleToggleToken = useCallback((token: string): void => {
@@ -865,8 +842,8 @@ function VaultDeskWorkbench(): React.JSX.Element {
           </section>
         ) : (
           <>
-            {/* Unmistakable Live Processing Banner whenever AI is running */}
-            {(isRunningLocalTriage || isRunningCloudEscalation) && (
+            {/* Background Running Banner — ONLY shown if user navigates away from Step 3 while AI runs */}
+            {(isRunningLocalTriage || isRunningCloudEscalation) && activeStep !== 'audit' && (
               <div
                 role="status"
                 aria-live="polite"
@@ -975,11 +952,17 @@ function VaultDeskWorkbench(): React.JSX.Element {
               </div>
             </nav>
 
-            {/* 1-Screen-1-Focus Stage + Calm Desktop Contextual Side-Preview */}
+            {/* Focused Full-Width Workspace (Side preview ONLY on Step 1 when a doc is loaded) */}
             <main className="grid grid-cols-1 gap-4 lg:grid-cols-12">
               <div
                 key={`stage-${activeStep}-${sessionVersion}`}
-                className="dossier-enter lg:col-span-8"
+                className={`dossier-enter ${
+                  activeStep === 'document' && hasDocument
+                    ? 'lg:col-span-8'
+                    : activeStep === 'document'
+                      ? 'mx-auto w-full max-w-4xl lg:col-span-12'
+                      : 'lg:col-span-12'
+                }`}
               >
                 {activeStep === 'document' && (
                   <InputPane
@@ -1014,7 +997,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
                   <FirewallPane
                     key={`firewall-${sessionVersion}`}
                     session={firewallSession}
-                    manualTerms={manualTerms}
+                    manualRules={manualRules}
                     suggestedManualTerm={suggestedManualTerm}
                     aiMaskSuggestions={aiMaskSuggestions}
                     aiMaskSource={aiMaskSource}
@@ -1029,6 +1012,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
                     isRunningCloudEscalation={isRunningCloudEscalation}
                     onRunLocalTriage={handleRunLocalTriage}
                     onRunCloudEscalation={handleRunCloudEscalation}
+                    onBackToDocument={() => handleSelectStep('document')}
                   />
                 )}
 
@@ -1041,6 +1025,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
                     activeError={activeError}
                     isRunningLocalTriage={isRunningLocalTriage}
                     isRunningCloudEscalation={isRunningCloudEscalation}
+                    livePhase={livePhase}
                     livePhaseDetail={livePhaseDetail}
                     liveStreamText={liveStreamText}
                     elapsedSeconds={elapsedSeconds}
@@ -1048,277 +1033,65 @@ function VaultDeskWorkbench(): React.JSX.Element {
                       abortRef.current?.abort();
                       setIsRunningLocalTriage(false);
                       setIsRunningCloudEscalation(false);
+                      setLivePhase(null);
                     }}
                     onDismissError={() => setActiveError(null)}
                     rehydrateEnabled={rehydrateEnabled}
                     onToggleRehydrate={setRehydrateEnabled}
                     onExportJson={handleExportJson}
                     onExportMarkdown={handleExportMarkdown}
+                    onBackToFirewall={() => handleSelectStep('firewall')}
                   />
                 )}
               </div>
 
-              {/* Contextual Desktop Side-Preview */}
-              <aside
-                aria-label="Dossier side preview"
-                className="hidden flex-col gap-3.5 lg:col-span-4 lg:flex"
-              >
-                {activeStep === 'document' && (
+              {/* Contextual Live Masked Preview ONLY while editing a loaded document in Step 1 */}
+              {activeStep === 'document' && hasDocument && (
+                <aside
+                  aria-label="Live masked preview"
+                  className="hidden flex-col lg:col-span-4 lg:flex"
+                >
                   <div className="dossier-enter flex h-full flex-col justify-between rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-4 shadow-[0_1px_3px_rgba(20,22,27,0.05)] sm:p-5">
-                    {!hasDocument ? (
-                      <>
-                        <div className="space-y-3">
-                          <div className="flex items-center justify-between border-b border-[#E8E4DB] pb-3">
-                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#14161B]">
-                              <ShieldCheck className="h-4 w-4 text-[#059669]" aria-hidden="true" />
-                              How to Use (3 Steps)
-                            </span>
-                            <span className="rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-semibold text-[#065F46]">
-                              0 B PII Leaked
-                            </span>
-                          </div>
-
-                          <ol className="space-y-2.5 text-xs text-[#3F4450]">
-                            <li className="flex items-start gap-2.5 rounded-xl border border-[#059669]/35 bg-[#ECFDF5]/60 p-3">
-                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#059669] text-[10px] font-bold text-[#FFFFFF]">
-                                1
-                              </span>
-                              <div>
-                                <p className="font-bold text-[#14161B]">Add a document on the left</p>
-                                <p className="mt-0.5 text-[11px] text-[#4B505C]">
-                                  Click any sample pill, paste text, or drop a file.
-                                </p>
-                              </div>
-                            </li>
-                            <li className="flex items-start gap-2.5 rounded-xl border border-[#E8E4DB] bg-[#F7F5F0] p-3">
-                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#14161B] text-[10px] font-bold text-[#FFFFFF]">
-                                2
-                              </span>
-                              <div>
-                                <p className="font-bold text-[#14161B]">Auto-mask private details</p>
-                                <p className="mt-0.5 text-[11px] text-[#4B505C]">
-                                  Emails, phones &amp; IDs become black ink bars in your browser.
-                                </p>
-                              </div>
-                            </li>
-                            <li className="flex items-start gap-2.5 rounded-xl border border-[#E8E4DB] bg-[#F7F5F0] p-3">
-                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0284C7] text-[10px] font-bold text-[#FFFFFF]">
-                                3
-                              </span>
-                              <div>
-                                <p className="font-bold text-[#14161B]">Run safe AI risk audit</p>
-                                <p className="mt-0.5 text-[11px] text-[#4B505C]">
-                                  Analyze offline with On-Device AI or optional Cloud AI.
-                                </p>
-                              </div>
-                            </li>
-                          </ol>
-                        </div>
-
-                        {SYNTHETIC_SAMPLES[0] !== undefined && (
-                          <div className="mt-3.5 border-t border-[#E8E4DB] pt-3">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const firstSample = SYNTHETIC_SAMPLES[0];
-                                if (firstSample !== undefined) {
-                                  handleLoadSample(firstSample);
-                                }
-                              }}
-                              className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[#059669]/40 bg-[#ECFDF5] px-4 text-xs font-semibold text-[#065F46] transition-colors duration-200 ease-editorial hover:bg-[#D1FAE5]"
-                            >
-                              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Load Demo Contract Now</span>
-                              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                            </button>
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <div className="space-y-3">
-                          <div className="flex items-center justify-between border-b border-[#E8E4DB] pb-3">
-                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#14161B]">
-                              <ShieldCheck className="h-4 w-4 text-[#059669]" aria-hidden="true" />
-                              Live Masked Preview
-                            </span>
-                            <span className="rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-2.5 py-0.5 text-[10px] font-bold text-[#065F46]">
-                              {firewallSession.sanitizedPayload.redactionCount} blocked · 0 B sent
-                            </span>
-                          </div>
-
-                          <div className="rounded-xl border border-[#DDD7CB] bg-[#FAFAF7] p-3">
-                            <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[#4B505C]">
-                              What AI Sees (Black Bars Replace Private Data)
-                            </p>
-                            <p className="line-clamp-8 font-mono text-[11px] leading-relaxed text-[#14161B]">
-                              {firewallSession.sanitizedSegments.slice(0, 22).map((seg, idx) =>
-                                seg.kind === 'redacted' ? (
-                                  <span
-                                    key={`side-seg-${idx}`}
-                                    className="mx-0.5 inline-block rounded-[3px] bg-[#18181B] px-1 py-0.5 text-[10px] font-semibold text-[#FAF8F5]"
-                                  >
-                                    {seg.text}
-                                  </span>
-                                ) : (
-                                  <span key={`side-plain-${idx}`}>{seg.text}</span>
-                                ),
-                              )}
-                            </p>
-                          </div>
-
-                          <p className="text-[11px] leading-relaxed text-[#5A5F6D]">
-                            Want to hide extra company names or run{' '}
-                            <strong className="text-[#075985]">AI Suggest Masks</strong> before
-                            scanning?
-                          </p>
-                        </div>
-
-                        <div className="mt-3.5 border-t border-[#E8E4DB] pt-3">
-                          <button
-                            type="button"
-                            onClick={() => handleSelectStep('firewall')}
-                            className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[#D4CFC4] bg-[#F7F5F0] px-4 text-xs font-semibold text-[#14161B] transition-colors duration-200 ease-editorial hover:border-[#059669]/50 hover:bg-[#ECE8DF]"
-                          >
-                            <span>Customize Masks &amp; AI Suggest</span>
-                            <ArrowRight className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-
-                {activeStep === 'firewall' && (
-                  <div className="dossier-enter flex h-full flex-col justify-between rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-5 shadow-[0_1px_3px_rgba(20,22,27,0.05)]">
-                    <div className="space-y-3.5">
+                    <div className="space-y-3">
                       <div className="flex items-center justify-between border-b border-[#E8E4DB] pb-3">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14161B]">
-                          <FileText className="h-4 w-4 text-[#059669]" aria-hidden="true" />
-                          Dossier Checklist
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#14161B]">
+                          <ShieldCheck className="h-4 w-4 text-[#059669]" aria-hidden="true" />
+                          Live Masked Preview
                         </span>
-                        <span className="font-mono text-[11px] text-[#4B505C]">
-                          {tokenBudget.estimatedTokens.toLocaleString()} tok
+                        <span className="rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-2.5 py-0.5 text-[10px] font-bold text-[#065F46]">
+                          {firewallSession.sanitizedPayload.redactionCount} blocked · 0 B sent
                         </span>
                       </div>
 
-                      <ul className="space-y-2 text-xs text-[#3F4450]">
-                        <li className="flex items-start gap-2 rounded-xl border border-[#E8E4DB] bg-[#F7F5F0] p-2.5">
-                          <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            <strong>Click any black ink bar</strong> in the inspector to toggle
-                            masking on or off.
-                          </span>
-                        </li>
-                        <li className="flex items-start gap-2 rounded-xl border border-[#E8E4DB] bg-[#F7F5F0] p-2.5">
-                          <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            <strong>{firewallSession.sanitizedPayload.activeTokenCount}</strong>{' '}
-                            unique token type(s) active across{' '}
-                            <strong>{firewallSession.sanitizedPayload.redactionCount}</strong>{' '}
-                            occurrences.
-                          </span>
-                        </li>
-                        {imageArtifact !== null && (
-                          <li className="flex items-start gap-2 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] p-2.5 text-[#075985]">
-                            <FileImage className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                            <span>
-                              Image <strong>{imageArtifact.name}</strong> stays strictly on-device (0
-                              B uploaded).
-                            </span>
-                          </li>
-                        )}
-                      </ul>
-                    </div>
-
-                    <div className="mt-4 flex flex-col gap-2 border-t border-[#E8E4DB] pt-3.5">
-                      <button
-                        type="button"
-                        onClick={() => handleSelectStep('document')}
-                        className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-[#D4CFC4] bg-[#F7F5F0] px-3 text-xs font-semibold text-[#14161B] transition-colors duration-200 ease-editorial hover:bg-[#ECE8DF]"
-                      >
-                        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Back to 1. Document</span>
-                      </button>
-                      {hasAuditOutput && (
-                        <button
-                          type="button"
-                          onClick={() => handleSelectStep('audit')}
-                          className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-[#059669]/40 bg-[#ECFDF5] px-3 text-xs font-semibold text-[#065F46] transition-colors duration-200 ease-editorial hover:bg-[#D1FAE5]"
-                        >
-                          <span>View 3. AI Audit</span>
-                          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {activeStep === 'audit' && (
-                  <div className="dossier-enter flex h-full flex-col justify-between rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-5 shadow-[0_1px_3px_rgba(20,22,27,0.05)]">
-                    <div className="space-y-3.5">
-                      <div className="flex items-center justify-between border-b border-[#E8E4DB] pb-3">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14161B]">
-                          <Sparkles className="h-4 w-4 text-[#059669]" aria-hidden="true" />
-                          Verified Boundary Seal
-                        </span>
-                        <span className="rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-semibold text-[#065F46]">
-                          Ephemeral
-                        </span>
-                      </div>
-
-                      <PrivacyBoundaryIndicator
-                        redactionCount={firewallSession.sanitizedPayload.redactionCount}
-                        rawPiiSentBytes={firewallSession.rawPiiSentBytes}
-                        imageBytesSentToCloud={0}
-                        isRunningLocalTriage={isRunningLocalTriage}
-                        isRunningCloudEscalation={isRunningCloudEscalation}
-                        isOnline={isOnline}
-                        compact
-                      />
-
-                      <div className="rounded-xl border border-[#DDD7CB] bg-[#FAFAF7] p-3 text-xs text-[#3F4450]">
-                        <p className="font-semibold text-[#14161B]">Masked Identifiers Held Locally</p>
-                        {firewallSession.entries.length === 0 ? (
-                          <p className="mt-1 text-[#5A5F6D]">No PII tokens mapped in session.</p>
-                        ) : (
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {firewallSession.entries.map((entry) => (
+                      <div className="rounded-xl border border-[#DDD7CB] bg-[#FAFAF7] p-3">
+                        <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[#4B505C]">
+                          What AI Sees (Black Bars Replace Private Data)
+                        </p>
+                        <p className="line-clamp-12 font-mono text-[11px] leading-relaxed text-[#14161B]">
+                          {firewallSession.sanitizedSegments.slice(0, 26).map((seg, idx) =>
+                            seg.kind === 'redacted' ? (
                               <span
-                                key={`audit-tok-${entry.token}`}
-                                className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
-                                  entry.enabled
-                                    ? 'border-[#18181B] bg-[#18181B] text-[#FAF8F5]'
-                                    : 'border-[#D4CFC4] bg-[#FFFFFF] text-[#5A5F6D] line-through'
-                                }`}
+                                key={`side-seg-${idx}`}
+                                className="mx-0.5 inline-block rounded-[3px] bg-[#18181B] px-1 py-0.5 text-[10px] font-semibold text-[#FAF8F5]"
                               >
-                                {entry.token}
+                                {seg.text}
                               </span>
-                            ))}
-                          </div>
-                        )}
+                            ) : (
+                              <span key={`side-plain-${idx}`}>{seg.text}</span>
+                            ),
+                          )}
+                        </p>
                       </div>
                     </div>
 
-                    <div className="mt-4 flex flex-col gap-2 border-t border-[#E8E4DB] pt-3.5">
-                      <button
-                        type="button"
-                        onClick={() => handleSelectStep('firewall')}
-                        className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-[#D4CFC4] bg-[#F7F5F0] px-3 text-xs font-semibold text-[#14161B] transition-colors duration-200 ease-editorial hover:bg-[#ECE8DF]"
-                      >
-                        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Inspect 2. Firewall &amp; X-Ray</span>
-                      </button>
-                    </div>
+                    <p className="mt-3 border-t border-[#E8E4DB] pt-2.5 text-[11px] text-[#5A5F6D]">
+                      In <strong className="text-[#14161B]">Step 2</strong>, drag-select any word to
+                      assign a custom label or run{' '}
+                      <strong className="text-[#075985]">AI Suggest Masks</strong>.
+                    </p>
                   </div>
-                )}
-              </aside>
+                </aside>
+              )}
             </main>
           </>
         )}

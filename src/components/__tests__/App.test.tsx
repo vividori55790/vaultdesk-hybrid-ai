@@ -16,13 +16,18 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
       screen.getByText(/Analyze sensitive documents with AI — without leaking private data/i),
     ).toBeInTheDocument();
 
-    // Enter workspace via unified Start CTA, then pick Freelance Contract sample inside Step 1
+    // Enter workspace via unified Start CTA — centered Upload Dropzone appears first (no blank wall of textarea)
     fireEvent.click(screen.getByRole('button', { name: /Start Analyzing a Document/i }));
     expect(screen.getByRole('tab', { name: /1\. Document/i })).toHaveAttribute(
       'aria-selected',
       'true',
     );
+    expect(screen.getByRole('region', { name: /Upload file dropzone/i })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+
+    // Drag-and-drop OR click a sample card to open the Document Editor
     fireEvent.click(screen.getByRole('button', { name: /Freelance Contract/i }));
+    expect(screen.getByRole('textbox')).toBeInTheDocument();
 
     // Switch to Step 2 (Firewall & X-Ray) via the focus stepper tab
     fireEvent.click(screen.getByRole('tab', { name: /2\. Firewall & X-Ray/i }));

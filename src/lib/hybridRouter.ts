@@ -958,10 +958,23 @@ export async function suggestSemanticRedactionsOnDevice(
 
   const existingSet = new Set(alreadyMaskedTerms.map((t) => t.toLowerCase()));
   const lowerDoc = trimmedDoc.toLowerCase();
+  const countOccurrences = (needleLower: string): number => {
+    let count = 0;
+    let pos = 0;
+    while (pos < lowerDoc.length) {
+      const idx = lowerDoc.indexOf(needleLower, pos);
+      if (idx === -1) break;
+      count += 1;
+      pos = idx + needleLower.length;
+    }
+    return count;
+  };
+
   const filterValid = (
     candidates: readonly SemanticRedactionSuggestion[],
   ): SemanticRedactionSuggestion[] => {
-    const out: SemanticRedactionSuggestion[] = [];
+    const out: Array<{ readonly suggestion: SemanticRedactionSuggestion; readonly freq: number }> =
+      [];
     const seen = new Set<string>(existingSet);
     for (const item of candidates) {
       const clean = item.term.replace(/^["'`*]+|["'`*.,;:]+$/g, '').trim();
@@ -976,19 +989,40 @@ export async function suggestSemanticRedactionsOnDevice(
         lowerDoc.includes(key)
       ) {
         seen.add(key);
-        out.push({ term: clean, reason: item.reason.slice(0, 32) || 'Confidential term' });
+        out.push({
+          suggestion: { term: clean, reason: item.reason.slice(0, 32) || 'Confidential term' },
+          freq: countOccurrences(key),
+        });
       }
     }
-    return out.slice(0, 8);
+    out.sort((a, b) => b.freq - a.freq);
+    return out.slice(0, 24).map((entry) => entry.suggestion);
   };
 
   const nanoState = await probeOnDeviceNanoAvailability(false);
   const chromeApi = getChromeLanguageModelApi();
 
   if ((nanoState === 'available' || nanoState === 'downloadable') && chromeApi !== null) {
-    const snippet = trimmedDoc.slice(0, FAST_ON_DEVICE_MAX_INPUT_CHARS);
+    // For large documents (up to 9,216 tokens / ~36K chars), sample Start + Middle + End
+    // so the local LLM inspects parties/headers, core clauses, and signature blocks.
+    let snippet: string;
+    if (trimmedDoc.length <= FAST_ON_DEVICE_MAX_INPUT_CHARS) {
+      snippet = trimmedDoc;
+    } else {
+      const sliceSize = 1050;
+      const midStart = Math.max(sliceSize, Math.floor((trimmedDoc.length - sliceSize) / 2));
+      const endStart = Math.max(midStart + sliceSize, trimmedDoc.length - sliceSize);
+      snippet = [
+        trimmedDoc.slice(0, sliceSize),
+        '--- [MIDDLE EXCERPT] ---',
+        trimmedDoc.slice(midStart, midStart + sliceSize),
+        '--- [END EXCERPT] ---',
+        trimmedDoc.slice(endStart),
+      ].join('\n');
+    }
+
     const prompt = [
-      'Find up to 6 remaining sensitive proper nouns or secrets NOT already replaced by [BRACKETS] in this document (e.g., company names, project codenames, clinics, personal names, internal IDs).',
+      'Find up to 10 remaining sensitive proper nouns or secrets NOT already replaced by [BRACKETS] in this document (e.g., company names, project codenames, clinics, personal names, internal IDs).',
       'Copy each exact substring verbatim from the text, one per line as: TERM | short reason',
       'If none, reply: NONE',
       '',

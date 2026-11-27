@@ -1,15 +1,19 @@
-import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   Check,
+  ClipboardPaste,
   Cpu,
   FileImage,
   FileText,
+  GripVertical,
   Loader2,
   Lock,
   SlidersHorizontal,
   Trash2,
   Upload,
+  UploadCloud,
   XCircle,
 } from 'lucide-react';
 import {
@@ -17,6 +21,8 @@ import {
   type ValidatedImageArtifact,
 } from '../lib/schemas';
 import { SYNTHETIC_SAMPLES, type SyntheticSampleDoc } from '../lib/samples';
+
+const SAMPLE_DRAG_MIME = 'application/x-vaultdesk-sample';
 
 export interface InputPaneProps {
   readonly rawText: string;
@@ -38,7 +44,20 @@ export interface InputPaneProps {
 
 export function InputPane(props: InputPaneProps): React.JSX.Element {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [draggingSampleLabel, setDraggingSampleLabel] = useState<string | null>(null);
+  const [draggingSampleId, setDraggingSampleId] = useState<string | null>(null);
+  const [isPasteMode, setIsPasteMode] = useState(false);
+
+  const hasContent = props.rawText.trim().length > 0 || props.imageArtifact !== null;
+  const showEditor = hasContent || isPasteMode;
+
+  useEffect(() => {
+    if (isPasteMode && !hasContent) {
+      textareaRef.current?.focus();
+    }
+  }, [isPasteMode, hasContent]);
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>): void => {
     const file = event.target.files?.[0];
@@ -48,217 +67,412 @@ export function InputPane(props: InputPaneProps): React.JSX.Element {
     event.target.value = '';
   };
 
+  const handleSampleDragStart = (
+    event: DragEvent<HTMLButtonElement>,
+    sampleId: string,
+    label: string,
+  ): void => {
+    event.dataTransfer.effectAllowed = 'copy';
+    event.dataTransfer.setData(SAMPLE_DRAG_MIME, sampleId);
+    event.dataTransfer.setData('text/plain', label);
+    setDraggingSampleId(sampleId);
+    setDraggingSampleLabel(label);
+  };
+
+  const handleSampleDragEnd = (): void => {
+    setDraggingSampleId(null);
+    setDraggingSampleLabel(null);
+    setIsDragging(false);
+  };
+
   const handleDrop = (event: DragEvent<HTMLDivElement>): void => {
     event.preventDefault();
     setIsDragging(false);
+
+    const droppedSampleId = event.dataTransfer.getData(SAMPLE_DRAG_MIME) || draggingSampleId;
+    setDraggingSampleId(null);
+    setDraggingSampleLabel(null);
+
+    if (droppedSampleId === 'receipt-png') {
+      props.onLoadSampleReceiptPng();
+      return;
+    }
+    if (droppedSampleId) {
+      const matched = SYNTHETIC_SAMPLES.find((item) => item.id === droppedSampleId);
+      if (matched !== undefined) {
+        props.onLoadSample(matched);
+        return;
+      }
+    }
+
     const file = event.dataTransfer.files[0];
     if (file) {
       props.onUploadFile(file);
     }
   };
 
-  const hasContent = props.rawText.trim().length > 0 || props.imageArtifact !== null;
-
   return (
     <section
       aria-labelledby="pane-input-heading"
       className="flex h-full flex-col rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-4 shadow-[0_1px_3px_rgba(20,22,27,0.05)] sm:p-5"
     >
+      {/* Hidden Shared File Input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept={`.txt,.md,${ALLOWED_IMAGE_MIME_TYPES.join(',')}`}
+        onChange={handleFileChange}
+        className="sr-only"
+        aria-label="Upload text or PNG/JPEG document file"
+      />
+
       {/* Clear Step Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8E4DB] pb-3">
         <div className="flex items-center gap-2.5">
           <span className="flex h-6 w-6 items-center justify-center rounded-md border border-[#059669]/30 bg-[#ECFDF5] text-xs font-bold text-[#065F46]">
             1
           </span>
-          <div>
-            <h2 id="pane-input-heading" className="text-sm font-bold tracking-tight text-[#14161B]">
-              Add a Document
-            </h2>
-          </div>
+          <h2 id="pane-input-heading" className="text-sm font-bold tracking-tight text-[#14161B]">
+            {showEditor ? 'Document Editor' : 'Upload a Document'}
+          </h2>
         </div>
 
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D4CFC4] bg-[#F7F5F0] px-3 text-xs font-semibold text-[#14161B] transition-colors duration-200 ease-editorial hover:border-[#059669]/50 hover:bg-[#ECE8DF]"
-        >
-          <Upload className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
-          Upload File (.txt, .md, .png, .jpg)
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept={`.txt,.md,${ALLOWED_IMAGE_MIME_TYPES.join(',')}`}
-          onChange={handleFileChange}
-          className="sr-only"
-          aria-label="Upload text or PNG/JPEG document file"
-        />
+        <div className="flex items-center gap-2">
+          {showEditor && !hasContent && (
+            <button
+              type="button"
+              onClick={() => setIsPasteMode(false)}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D4CFC4] bg-[#F7F5F0] px-2.5 text-xs font-medium text-[#3F4450] transition-colors hover:bg-[#ECE8DF]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Back to Upload
+            </button>
+          )}
+          {showEditor && (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D4CFC4] bg-[#F7F5F0] px-3 text-xs font-semibold text-[#14161B] transition-colors duration-200 ease-editorial hover:border-[#059669]/50 hover:bg-[#ECE8DF]"
+            >
+              <Upload className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
+              Upload Another File
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Explicitly Labeled 1-Click Sample Bar */}
-      <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 text-[11px] font-semibold text-[#5A5F6D]">Try a sample:</span>
-        {SYNTHETIC_SAMPLES.map((sample) => {
-          const isSelected = props.activeSampleId === sample.id;
-          return (
-            <button
-              key={sample.id}
-              type="button"
-              onClick={() => props.onLoadSample(sample)}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors duration-200 ease-editorial ${
-                isSelected
-                  ? 'border-[#059669] bg-[#ECFDF5] text-[#065F46] shadow-2xs'
-                  : 'border-[#E2DDD3] bg-[#F7F5F0] text-[#3F4450] hover:border-[#059669]/50 hover:bg-[#FAF9F6] hover:text-[#14161B]'
+      {!showEditor ? (
+        /* FIRST-VIEW: Centered Hero Dropzone + Draggable / Clickable Samples */
+        <div className="dossier-enter mt-4 flex flex-1 flex-col justify-between gap-4">
+          <div
+            role="region"
+            aria-label="Upload file dropzone"
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'copy';
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            onClick={() => fileInputRef.current?.click()}
+            className={`group flex flex-1 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-8 text-center transition-all duration-200 ease-editorial ${
+              isDragging || draggingSampleId !== null
+                ? 'scale-[1.005] border-[#059669] bg-[#ECFDF5] ring-4 ring-[#059669]/15'
+                : 'border-[#CFC9BC] bg-[#FAFAF7] hover:border-[#059669]/70 hover:bg-[#F5F9F7]'
+            }`}
+          >
+            <div
+              className={`flex h-14 w-14 items-center justify-center rounded-2xl border transition-transform duration-200 ease-editorial ${
+                isDragging || draggingSampleId !== null
+                  ? 'scale-110 border-[#059669] bg-[#059669] text-[#FFFFFF] shadow-md'
+                  : 'border-[#059669]/25 bg-[#ECFDF5] text-[#059669] group-hover:scale-105'
               }`}
             >
-              {isSelected ? (
-                <Check className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
-              ) : (
-                <FileText className="h-3.5 w-3.5 text-[#5A5F6D]" aria-hidden="true" />
-              )}
-              {sample.label}
-            </button>
-          );
-        })}
+              <UploadCloud className="h-7 w-7" aria-hidden="true" />
+            </div>
 
-        <button
-          type="button"
-          onClick={props.onLoadSampleReceiptPng}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E2DDD3] bg-[#F7F5F0] px-2.5 text-xs font-medium text-[#3F4450] transition-colors duration-200 ease-editorial hover:border-[#0369A1]/50 hover:bg-[#F0F9FF] hover:text-[#14161B]"
-        >
-          <FileImage className="h-3.5 w-3.5 text-[#0369A1]" aria-hidden="true" />
-          Receipt PNG
-        </button>
-      </div>
+            <p className="mt-4 text-base font-bold tracking-tight text-[#14161B]">
+              {draggingSampleLabel !== null
+                ? `Drop here to open "${draggingSampleLabel}"`
+                : isDragging
+                  ? 'Release to load document locally'
+                  : 'Drop a file here, or click to upload'}
+            </p>
 
-      {/* Attached Local Image Card */}
-      {props.imageArtifact !== null && (
-        <div className="dossier-enter mt-3 flex items-center justify-between gap-2.5 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-2 text-xs">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <img
-              src={`data:${props.imageArtifact.mimeType};base64,${props.imageArtifact.base64Data}`}
-              alt={`Local preview of ${props.imageArtifact.name} (0 B sent to cloud)`}
-              className="h-10 w-12 shrink-0 rounded-lg border border-[#7DD3FC] bg-[#FFFFFF] object-cover"
-            />
-            <div className="min-w-0">
-              <p className="truncate font-semibold text-[#14161B]">{props.imageArtifact.name}</p>
-              <p className="text-[11px] text-[#075985]">
-                {(props.imageArtifact.sizeBytes / 1024).toFixed(1)} KB · Held locally (0 B sent to
-                cloud)
-              </p>
+            <p className="mt-1 text-xs text-[#5A5F6D]">
+              Supports <span className="font-mono font-semibold text-[#14161B]">.txt</span>,{' '}
+              <span className="font-mono font-semibold text-[#14161B]">.md</span>,{' '}
+              <span className="font-mono font-semibold text-[#14161B]">.png</span>,{' '}
+              <span className="font-mono font-semibold text-[#14161B]">.jpg</span> · Stays 100%
+              inside your browser
+            </p>
+
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  fileInputRef.current?.click();
+                }}
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#14161B] px-5 text-xs font-semibold text-[#FFFFFF] shadow-sm transition-colors duration-200 ease-editorial hover:bg-[#232730]"
+              >
+                <Upload className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
+                <span>Upload File</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsPasteMode(true);
+                }}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#D4CFC4] bg-[#FFFFFF] px-4 text-xs font-semibold text-[#3F4450] transition-colors duration-200 ease-editorial hover:border-[#14161B]/40 hover:text-[#14161B]"
+              >
+                <ClipboardPaste className="h-3.5 w-3.5 text-[#5A5F6D]" aria-hidden="true" />
+                <span>Or paste text</span>
+              </button>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={props.onRemoveImage}
-            aria-label="Remove attached image"
-            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#BAE6FD] bg-[#FFFFFF] px-2.5 text-[11px] font-medium text-[#075985] transition-colors duration-200 ease-editorial hover:bg-[#E0F2FE]"
+
+          {/* Draggable & Clickable Synthetic Sample Cards */}
+          <div className="rounded-xl border border-[#E8E4DB] bg-[#F7F5F0]/80 p-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-[#3F4450]">
+                No file handy? Drag a sample into the box above — or click to open:
+              </span>
+              <span className="hidden font-mono text-[10px] text-[#5A5F6D] sm:inline">
+                Synthetic demo data
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {SYNTHETIC_SAMPLES.map((sample) => (
+                <button
+                  key={sample.id}
+                  type="button"
+                  draggable
+                  onDragStart={(e) => handleSampleDragStart(e, sample.id, sample.label)}
+                  onDragEnd={handleSampleDragEnd}
+                  onClick={() => props.onLoadSample(sample)}
+                  title={`Click or drag "${sample.label}" into the upload box`}
+                  className="group flex cursor-grab items-center gap-2 rounded-xl border border-[#DDD7CB] bg-[#FFFFFF] px-2.5 py-2 text-left transition-all duration-200 ease-editorial hover:-translate-y-0.5 hover:border-[#059669] hover:bg-[#ECFDF5]/50 hover:shadow-xs active:cursor-grabbing"
+                >
+                  <GripVertical
+                    className="h-3.5 w-3.5 shrink-0 text-[#B4AEA2] group-hover:text-[#059669]"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <span className="flex items-center gap-1 text-xs font-semibold text-[#14161B]">
+                      <FileText className="h-3 w-3 shrink-0 text-[#059669]" aria-hidden="true" />
+                      <span className="truncate">{sample.label}</span>
+                    </span>
+                    <span className="block truncate text-[10px] text-[#5A5F6D]">
+                      {sample.badge} · .txt
+                    </span>
+                  </div>
+                </button>
+              ))}
+
+              <button
+                type="button"
+                draggable
+                onDragStart={(e) => handleSampleDragStart(e, 'receipt-png', 'Receipt PNG')}
+                onDragEnd={handleSampleDragEnd}
+                onClick={props.onLoadSampleReceiptPng}
+                title='Click or drag "Receipt PNG" into the upload box'
+                className="group flex cursor-grab items-center gap-2 rounded-xl border border-[#DDD7CB] bg-[#FFFFFF] px-2.5 py-2 text-left transition-all duration-200 ease-editorial hover:-translate-y-0.5 hover:border-[#0284C7] hover:bg-[#F0F9FF]/60 hover:shadow-xs active:cursor-grabbing"
+              >
+                <GripVertical
+                  className="h-3.5 w-3.5 shrink-0 text-[#B4AEA2] group-hover:text-[#0284C7]"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <span className="flex items-center gap-1 text-xs font-semibold text-[#14161B]">
+                    <FileImage className="h-3 w-3 shrink-0 text-[#0369A1]" aria-hidden="true" />
+                    <span className="truncate">Receipt PNG</span>
+                  </span>
+                  <span className="block truncate text-[10px] text-[#5A5F6D]">
+                    Multimodal · .png
+                  </span>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* LOADED / EDITING VIEW: Sample Switcher + Editor Textarea + Action CTA */
+        <div className="dossier-enter mt-3 flex flex-1 flex-col">
+          {/* Compact Sample Switcher */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-[11px] font-semibold text-[#5A5F6D]">Switch sample:</span>
+            {SYNTHETIC_SAMPLES.map((sample) => {
+              const isSelected = props.activeSampleId === sample.id;
+              return (
+                <button
+                  key={sample.id}
+                  type="button"
+                  onClick={() => props.onLoadSample(sample)}
+                  className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors duration-200 ease-editorial ${
+                    isSelected
+                      ? 'border-[#059669] bg-[#ECFDF5] text-[#065F46]'
+                      : 'border-[#E2DDD3] bg-[#F7F5F0] text-[#3F4450] hover:border-[#059669]/50 hover:text-[#14161B]'
+                  }`}
+                >
+                  {isSelected ? (
+                    <Check className="h-3 w-3 text-[#059669]" aria-hidden="true" />
+                  ) : (
+                    <FileText className="h-3 w-3 text-[#5A5F6D]" aria-hidden="true" />
+                  )}
+                  {sample.label}
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={props.onLoadSampleReceiptPng}
+              className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#E2DDD3] bg-[#F7F5F0] px-2 text-[11px] font-medium text-[#3F4450] transition-colors duration-200 ease-editorial hover:border-[#0369A1]/50 hover:text-[#14161B]"
+            >
+              <FileImage className="h-3 w-3 text-[#0369A1]" aria-hidden="true" />
+              Receipt PNG
+            </button>
+          </div>
+
+          {/* Attached Local Image Card */}
+          {props.imageArtifact !== null && (
+            <div className="dossier-enter mt-3 flex items-center justify-between gap-2.5 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-2 text-xs">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <img
+                  src={`data:${props.imageArtifact.mimeType};base64,${props.imageArtifact.base64Data}`}
+                  alt={`Local preview of ${props.imageArtifact.name} (0 B sent to cloud)`}
+                  className="h-10 w-12 shrink-0 rounded-lg border border-[#7DD3FC] bg-[#FFFFFF] object-cover"
+                />
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-[#14161B]">{props.imageArtifact.name}</p>
+                  <p className="text-[11px] text-[#075985]">
+                    {(props.imageArtifact.sizeBytes / 1024).toFixed(1)} KB · Held locally (0 B sent
+                    to cloud)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={props.onRemoveImage}
+                aria-label="Remove attached image"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#BAE6FD] bg-[#FFFFFF] px-2.5 text-[11px] font-medium text-[#075985] transition-colors duration-200 ease-editorial hover:bg-[#E0F2FE]"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          {/* Document Textarea + Drag Drop Target */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            className="mt-3 flex flex-1 flex-col"
           >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+            <label htmlFor="sensitive-doc-input" className="sr-only">
+              Document Text
+            </label>
+            <textarea
+              ref={textareaRef}
+              id="sensitive-doc-input"
+              value={props.rawText}
+              onChange={(e) => props.onChangeRawText(e.target.value)}
+              rows={10}
+              placeholder="Paste any contract, clinic note, or ledger text here — or drop a file…"
+              className={`w-full flex-1 resize-y rounded-xl border bg-[#FAFAF7] p-3.5 font-mono text-xs leading-relaxed text-[#14161B] placeholder:text-[#6B707D] transition-colors duration-200 ease-editorial focus:border-[#059669] focus:bg-[#FFFFFF] ${
+                isDragging ? 'border-[#059669] ring-2 ring-[#059669]/25' : 'border-[#DDD7CB]'
+              }`}
+            />
+            <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[#5A5F6D]">
+              <span className="inline-flex items-center gap-1">
+                <Lock className="h-3 w-3 text-[#059669]" aria-hidden="true" />
+                <span>Stays in this browser tab · Private details are masked automatically.</span>
+              </span>
+              {hasContent && (
+                <span className="font-mono font-semibold text-[#065F46]">
+                  {props.redactionCount} masked
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Natural 1 -> 2 Primary Action Bar (Step 3 skip stays optional, never forced) */}
+          <div className="mt-3.5 space-y-2 border-t border-[#E8E4DB] pt-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={!hasContent || props.isRunningLocalTriage}
+                onClick={props.onProceedToFirewall}
+                className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-[#047857] px-4 text-xs font-semibold text-[#FFFFFF] shadow-sm transition-colors duration-200 ease-editorial hover:bg-[#065F46] disabled:cursor-not-allowed disabled:bg-[#E5E0D6] disabled:text-[#5A5F6D] disabled:shadow-none"
+              >
+                {!hasContent ? (
+                  <>
+                    <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                    <span>Paste text above to continue</span>
+                  </>
+                ) : (
+                  <>
+                    <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      Next: Review &amp; Mask Private Data ({props.redactionCount} detected)
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </>
+                )}
+              </button>
+
+              {hasContent && !props.isRunningLocalTriage && (
+                <button
+                  type="button"
+                  onClick={props.onRunLocalTriage}
+                  title="Skip manual mask review and run On-Device AI Audit immediately"
+                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[#D4CFC4] bg-[#F7F5F0] px-3.5 text-xs font-semibold text-[#3F4450] transition-colors duration-200 ease-editorial hover:border-[#059669]/50 hover:bg-[#ECE8DF] hover:text-[#14161B]"
+                >
+                  <Cpu className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
+                  <span>Skip to AI Audit</span>
+                </button>
+              )}
+
+              {props.isRunningLocalTriage && (
+                <>
+                  <span className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#ECFDF5] px-3.5 text-xs font-semibold text-[#065F46]">
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    Scanning Locally…
+                  </span>
+                  <button
+                    type="button"
+                    onClick={props.onCancelInference}
+                    aria-label="Cancel running triage"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-3.5 text-xs font-semibold text-[#9F1239] transition-colors duration-200 ease-editorial hover:bg-[#FFE4E6]"
+                  >
+                    <XCircle className="h-4 w-4" aria-hidden="true" />
+                    Cancel
+                  </button>
+                </>
+              )}
+            </div>
+
+            {hasContent && (
+              <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[#5A5F6D]">
+                <input
+                  type="checkbox"
+                  checked={props.allowCloudFallback}
+                  onChange={(e) => props.onToggleCloudFallback(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-[#C5BEB0] bg-[#FFFFFF] text-[#047857]"
+                />
+                <span>If On-Device AI is unavailable, allow masked text fallback to Cloud</span>
+              </label>
+            )}
+          </div>
         </div>
       )}
-
-      {/* Document Textarea + Drag Drop Target */}
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setIsDragging(true);
-        }}
-        onDragLeave={() => setIsDragging(false)}
-        onDrop={handleDrop}
-        className="mt-3 flex flex-1 flex-col"
-      >
-        <label htmlFor="sensitive-doc-input" className="sr-only">
-          Document Text
-        </label>
-        <textarea
-          id="sensitive-doc-input"
-          value={props.rawText}
-          onChange={(e) => props.onChangeRawText(e.target.value)}
-          rows={10}
-          placeholder="Paste any contract, clinic note, or ledger text here — or drag & drop a .txt / .md / .png / .jpg file…"
-          className={`w-full flex-1 resize-y rounded-xl border bg-[#FAFAF7] p-3.5 font-mono text-xs leading-relaxed text-[#14161B] placeholder:text-[#6B707D] transition-colors duration-200 ease-editorial focus:border-[#059669] focus:bg-[#FFFFFF] ${
-            isDragging ? 'border-[#059669] ring-2 ring-[#059669]/25' : 'border-[#DDD7CB]'
-          }`}
-        />
-        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[#5A5F6D]">
-          <span className="inline-flex items-center gap-1">
-            <Lock className="h-3 w-3 text-[#059669]" aria-hidden="true" />
-            <span>Stays in this browser tab · Private details are masked automatically.</span>
-          </span>
-          {hasContent && (
-            <span className="font-mono font-semibold text-[#065F46]">
-              {props.redactionCount} masked
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Crystal-Clear Primary Action Bar */}
-      <div className="mt-3.5 space-y-2 border-t border-[#E8E4DB] pt-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={!hasContent || props.isRunningLocalTriage}
-            onClick={props.onRunLocalTriage}
-            className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-[#047857] px-4 text-xs font-semibold text-[#FFFFFF] shadow-sm transition-colors duration-200 ease-editorial hover:bg-[#065F46] disabled:cursor-not-allowed disabled:bg-[#E5E0D6] disabled:text-[#5A5F6D] disabled:shadow-none"
-          >
-            {props.isRunningLocalTriage ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                <span>Scanning Locally…</span>
-              </>
-            ) : !hasContent ? (
-              <>
-                <Cpu className="h-4 w-4" aria-hidden="true" />
-                <span>Pick a sample or paste text above to scan</span>
-              </>
-            ) : (
-              <>
-                <Cpu className="h-4 w-4" aria-hidden="true" />
-                <span>Mask &amp; Run AI Audit (On-Device · 0 B Sent)</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </>
-            )}
-          </button>
-
-          {hasContent && !props.isRunningLocalTriage && (
-            <button
-              type="button"
-              onClick={props.onProceedToFirewall}
-              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[#D4CFC4] bg-[#F7F5F0] px-3.5 text-xs font-semibold text-[#14161B] transition-colors duration-200 ease-editorial hover:bg-[#ECE8DF] lg:hidden"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
-              <span>Edit Masks ({props.redactionCount})</span>
-            </button>
-          )}
-
-          {props.isRunningLocalTriage && (
-            <button
-              type="button"
-              onClick={props.onCancelInference}
-              aria-label="Cancel running triage"
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-3.5 text-xs font-semibold text-[#9F1239] transition-colors duration-200 ease-editorial hover:bg-[#FFE4E6]"
-            >
-              <XCircle className="h-4 w-4" aria-hidden="true" />
-              Cancel
-            </button>
-          )}
-        </div>
-
-        {hasContent && (
-          <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[#5A5F6D]">
-            <input
-              type="checkbox"
-              checked={props.allowCloudFallback}
-              onChange={(e) => props.onToggleCloudFallback(e.target.checked)}
-              className="h-3.5 w-3.5 rounded border-[#C5BEB0] bg-[#FFFFFF] text-[#047857]"
-            />
-            <span>If On-Device AI is unavailable, allow masked text fallback to Cloud</span>
-          </label>
-        )}
-      </div>
     </section>
   );
 }

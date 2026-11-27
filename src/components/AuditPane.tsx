@@ -1,6 +1,8 @@
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowLeft,
+  Check,
   CheckCircle2,
   Cloud,
   Cpu,
@@ -15,7 +17,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { type AppError } from '../lib/errors';
-import { type CloudEscalationResult, type LocalTriageResult } from '../lib/hybridRouter';
+import {
+  type CloudEscalationResult,
+  type LocalTriageResult,
+  type OnDeviceProgressEvent,
+} from '../lib/hybridRouter';
 import { rehydrateText, type RedactionEntry } from '../lib/piiFirewall';
 import { playRedactionClick } from '../lib/studioSound';
 
@@ -33,6 +39,7 @@ export interface AuditPaneProps {
   readonly activeError: AppError | null;
   readonly isRunningLocalTriage: boolean;
   readonly isRunningCloudEscalation: boolean;
+  readonly livePhase?: OnDeviceProgressEvent['phase'] | null;
   readonly livePhaseDetail?: string;
   readonly liveStreamText?: string;
   readonly elapsedSeconds?: number;
@@ -42,6 +49,38 @@ export interface AuditPaneProps {
   readonly onToggleRehydrate: (enabled: boolean) => void;
   readonly onExportJson: () => void;
   readonly onExportMarkdown: () => void;
+  readonly onBackToFirewall?: () => void;
+}
+
+const GPU_STAGES: ReadonlyArray<{
+  readonly id: 'load' | 'prefill' | 'generate' | 'verify';
+  readonly title: string;
+  readonly sub: string;
+}> = [
+  { id: 'load', title: 'Load GPU Model', sub: 'Gemma 4 / Nano' },
+  { id: 'prefill', title: 'Read Masked Doc', sub: 'KV Cache Prefill' },
+  { id: 'generate', title: 'Generate Audit', sub: 'Live GPU Stream' },
+  { id: 'verify', title: 'Verify Output', sub: 'Schema & 0 B PII' },
+];
+
+function getActiveGpuStageIndex(
+  phase: OnDeviceProgressEvent['phase'] | null | undefined,
+  isCloud: boolean,
+): number {
+  if (isCloud) return 2;
+  switch (phase) {
+    case 'probing':
+    case 'loading_gpu':
+      return 0;
+    case 'prefill':
+      return 1;
+    case 'generating':
+      return 2;
+    case 'validating':
+      return 3;
+    default:
+      return 0;
+  }
 }
 
 function renderPossiblyRehydrated(
@@ -102,6 +141,8 @@ function getSeverityStyle(severity: 'low' | 'medium' | 'high' | 'critical'): {
 
 export function AuditPane(props: AuditPaneProps): React.JSX.Element {
   const hasAnyOutput = props.localTriage !== null || props.cloudAudit !== null;
+  const isRunning = props.isRunningLocalTriage || props.isRunningCloudEscalation;
+  const activeStageIdx = getActiveGpuStageIndex(props.livePhase, props.isRunningCloudEscalation);
 
   return (
     <section
@@ -110,12 +151,22 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
         hasAnyOutput ? 'border-[#059669]/45' : 'border-[#E2DDD3]'
       }`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8E4DB] pb-3.5">
-        <div className="flex items-center gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8E4DB] pb-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {props.onBackToFirewall && (
+            <button
+              type="button"
+              onClick={props.onBackToFirewall}
+              className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#D4CFC4] bg-[#F7F5F0] px-2 text-[11px] font-semibold text-[#3F4450] transition-colors hover:bg-[#ECE8DF] hover:text-[#14161B]"
+            >
+              <ArrowLeft className="h-3 w-3" aria-hidden="true" />
+              <span>2. Firewall</span>
+            </button>
+          )}
           <span className="flex h-6 w-6 items-center justify-center rounded-md border border-[#D97706]/35 bg-[#FEF3C7] text-xs font-bold text-[#92400E]">
             3
           </span>
-          <h2 id="pane-audit-heading" className="text-sm font-semibold tracking-tight text-[#14161B]">
+          <h2 id="pane-audit-heading" className="text-sm font-bold tracking-tight text-[#14161B]">
             Hybrid AI Triage &amp; Risk Audit
           </h2>
         </div>
@@ -175,85 +226,109 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
         </div>
       )}
 
-      {/* Live AI Execution Pipeline Trace — proves exactly WHICH engine ran & WHY */}
-      {props.traceSteps.length > 0 && (
-        <div
-          aria-label="AI Execution Trace"
-          className="mt-3.5 rounded-xl border border-[#E2DDD3] bg-[#F7F5F0] p-3.5"
-        >
-          <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[#4B505C]">
-            <Sparkles className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
-            Live AI Pipeline Trace
-          </p>
-          <ol className="mt-2 space-y-1.5 text-xs">
-            {props.traceSteps.map((step, idx) => (
-              <li key={`trace-${idx}`} className="flex items-start gap-2">
-                {step.status === 'active' ? (
-                  <Loader2
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-[#0369A1]"
-                    aria-hidden="true"
-                  />
-                ) : step.status === 'fallback' ? (
-                  <Info
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B45309]"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <CheckCircle2
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#059669]"
-                    aria-hidden="true"
-                  />
-                )}
-                <div className="min-w-0">
-                  <span className="font-semibold text-[#14161B]">{step.label}: </span>
-                  <span className="text-[#4B505C]">{step.detail}</span>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
-
       <div className="mt-3.5 flex-1 space-y-3.5 overflow-y-auto pr-0.5">
-        {(props.isRunningLocalTriage || props.isRunningCloudEscalation) && (
+        {/* Single Animated 4-Stage Visual GPU Progress Track (Zero repetitive text!) */}
+        {isRunning && (
           <div
             role="status"
             aria-live="polite"
-            className="dossier-enter space-y-2.5 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] p-3.5 text-xs text-[#075985]"
+            className="dossier-enter space-y-4 rounded-2xl border border-[#BAE6FD] bg-[#F8FCFF] p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#0369A1]" aria-hidden="true" />
-                <div>
-                  <p className="font-semibold text-[#0C4A6E]">
-                    {props.isRunningCloudEscalation
-                      ? 'Cloud Deep Audit in Progress'
-                      : 'On-Device GPU AI in Progress'}
-                    {props.elapsedSeconds !== undefined && props.elapsedSeconds > 0
-                      ? ` · ${props.elapsedSeconds.toFixed(1)}s`
-                      : ''}
-                  </p>
-                  <p className="text-[11px] text-[#075985]">
-                    {props.livePhaseDetail && props.livePhaseDetail.length > 0
-                      ? props.livePhaseDetail
-                      : props.isRunningCloudEscalation
-                        ? 'Sending sanitized text only through Firebase App Check…'
-                        : 'Preparing local PII redaction and on-device model…'}
-                  </p>
-                </div>
+              <div className="flex items-center gap-2.5">
+                <span className="led-beacon h-2.5 w-2.5 rounded-full bg-[#0284C7]" />
+                <span className="text-sm font-bold text-[#0C4A6E]">
+                  {props.isRunningCloudEscalation
+                    ? 'Cloud Deep Audit Running'
+                    : 'On-Device GPU AI Running'}
+                </span>
+                <span className="rounded-full border border-[#BAE6FD] bg-[#FFFFFF] px-2.5 py-0.5 font-mono text-xs font-bold text-[#0369A1]">
+                  {(props.elapsedSeconds ?? 0).toFixed(1)}s
+                </span>
               </div>
               <button
                 type="button"
                 onClick={props.onCancelInference}
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#FECDD3] bg-[#FFF1F2] px-2.5 text-[11px] font-semibold text-[#9F1239] hover:bg-[#FFE4E6]"
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#FECDD3] bg-[#FFF1F2] px-3 text-[11px] font-semibold text-[#9F1239] hover:bg-[#FFE4E6]"
               >
                 <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                 Cancel
               </button>
             </div>
 
+            {/* Animated 4-Node Visual Pipeline */}
+            <div className="relative grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {GPU_STAGES.map((stage, idx) => {
+                const isDone = idx < activeStageIdx;
+                const isActive = idx === activeStageIdx;
+                return (
+                  <div
+                    key={stage.id}
+                    className={`relative overflow-hidden rounded-xl border p-3 transition-all duration-300 ${
+                      isActive
+                        ? 'border-[#0284C7] bg-[#FFFFFF] shadow-[0_6px_18px_rgba(2,132,199,0.12)] ring-2 ring-[#0284C7]/20'
+                        : isDone
+                          ? 'border-[#059669]/40 bg-[#ECFDF5]'
+                          : 'border-[#E2DDD3] bg-[#F7F5F0]/70 opacity-60'
+                    }`}
+                  >
+                    {isActive && <div className="hero-scan-beam" aria-hidden="true" />}
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                          isDone
+                            ? 'bg-[#059669] text-[#FFFFFF]'
+                            : isActive
+                              ? 'bg-[#0284C7] text-[#FFFFFF]'
+                              : 'bg-[#DDD7CB] text-[#5A5F6D]'
+                        }`}
+                      >
+                        {isDone ? (
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : isActive ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          idx + 1
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-[#14161B]">{stage.title}</p>
+                        <p className="truncate text-[10px] text-[#5A5F6D]">{stage.sub}</p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Smooth Animated Progress Bar + Single Active Status Line */}
+            <div className="space-y-1.5">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E0F2FE]">
+                <div
+                  className="h-full rounded-full bg-[#0284C7] transition-all duration-500 ease-editorial"
+                  style={{
+                    width:
+                      activeStageIdx === 0
+                        ? '22%'
+                        : activeStageIdx === 1
+                          ? '52%'
+                          : activeStageIdx === 2
+                            ? '82%'
+                            : '96%',
+                  }}
+                />
+              </div>
+              <p className="text-[11px] text-[#075985]">
+                {props.livePhaseDetail && props.livePhaseDetail.length > 0
+                  ? props.livePhaseDetail
+                  : props.isRunningCloudEscalation
+                    ? 'Sending masked text only through Firebase App Check…'
+                    : 'Running strictly on your local GPU (0 B sent to cloud)…'}
+              </p>
+            </div>
+
             {props.liveStreamText && props.liveStreamText.trim().length > 0 && (
-              <div className="rounded-lg border border-[#BAE6FD] bg-[#FFFFFF] p-3">
+              <div className="rounded-xl border border-[#BAE6FD] bg-[#FFFFFF] p-3">
                 <p className="mb-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[#059669]">
                   ● Live On-Device GPU Output Stream ({props.liveStreamText.length} chars)
                 </p>
@@ -266,21 +341,45 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
           </div>
         )}
 
-        {!hasAnyOutput &&
-          props.activeError === null &&
-          !props.isRunningLocalTriage &&
-          !props.isRunningCloudEscalation && (
-            <div className="flex h-60 flex-col items-center justify-center rounded-xl border border-dashed border-[#D4CFC4] bg-[#F7F5F0]/65 p-6 text-center">
-              <ShieldAlert className="h-8 w-8 text-[#6B707D]" aria-hidden="true" />
-              <p className="mt-2.5 text-xs font-semibold text-[#14161B]">
-                No triage or cloud audit run yet
-              </p>
-              <p className="mt-1 max-w-xs text-xs text-[#4B505C]">
-                Click <strong>Run Local Redact &amp; Triage</strong> in Step 1 to run On-Device AI,
-                or inspect the masked text in Step 2 and approve Cloud Deep Audit.
-              </p>
-            </div>
-          )}
+        {/* Completed Execution Provenance Trace — shown cleanly AFTER completion (never while spinning!) */}
+        {!isRunning && props.traceSteps.length > 0 && (
+          <div
+            aria-label="AI Execution Trace"
+            className="rounded-xl border border-[#E2DDD3] bg-[#F7F5F0] px-3.5 py-2.5"
+          >
+            <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[#4B505C]">
+              <Sparkles className="h-3 w-3 text-[#059669]" aria-hidden="true" />
+              Live AI Pipeline Trace
+            </p>
+            <ol className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+              {props.traceSteps.map((step, idx) => (
+                <li key={`trace-${idx}`} className="inline-flex items-center gap-1.5">
+                  {step.status === 'fallback' ? (
+                    <Info className="h-3 w-3 shrink-0 text-[#B45309]" aria-hidden="true" />
+                  ) : (
+                    <CheckCircle2 className="h-3 w-3 shrink-0 text-[#059669]" aria-hidden="true" />
+                  )}
+                  <span className="font-semibold text-[#14161B]">{step.label}:</span>
+                  <span className="text-[#4B505C]">{step.detail}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+
+        {!hasAnyOutput && props.activeError === null && !isRunning && (
+          <div className="flex h-60 flex-col items-center justify-center rounded-xl border border-dashed border-[#D4CFC4] bg-[#F7F5F0]/65 p-6 text-center">
+            <ShieldAlert className="h-8 w-8 text-[#6B707D]" aria-hidden="true" />
+            <p className="mt-2.5 text-xs font-semibold text-[#14161B]">
+              No AI audit run yet
+            </p>
+            <p className="mt-1 max-w-xs text-xs text-[#4B505C]">
+              Review your masked document in <strong>Step 2</strong> and click{' '}
+              <strong>Run Local Redact &amp; Triage</strong> or{' '}
+              <strong>Approve &amp; Run Cloud Deep Audit</strong>.
+            </p>
+          </div>
+        )}
 
         {/* Step 1: Local Triage Output Card */}
         {props.localTriage !== null && (

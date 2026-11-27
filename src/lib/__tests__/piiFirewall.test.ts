@@ -68,6 +68,27 @@ describe('piiFirewall', () => {
     expect(rehydrated.fullText).toBe(
       'Clause creates unlimited liability for Alex Taylor (alex.taylor@example.com).',
     );
-    expect(rehydrated.segments.some((s) => s.kind === 'restored' && s.text === 'Alex Taylor')).toBe(true);
+    expect(rehydrated.segments.some((s) => s.kind === 'restored' && s.text === 'Alex Taylor')).toBe(
+      true,
+    );
+  });
+
+  it('supports user-chosen semantic labels (ORG, PROJECT) across large ~9,216-token documents with 0 B leak', () => {
+    const clause =
+      'Agreement between Northstar Digital LLC and Vendor on Project Borealis with unlimited liability.\n';
+    const largeDoc = clause.repeat(320); // ~31,000 chars (~8,800 tokens)
+    const session = buildFirewallSession(largeDoc, [
+      { term: 'Northstar Digital LLC', category: 'ORG' },
+      { term: 'Project Borealis', category: 'PROJECT' },
+    ]);
+
+    expect(session.sanitizedPayload.categories.ORG).toBe(320);
+    expect(session.sanitizedPayload.categories.PROJECT).toBe(320);
+    expect(session.sanitizedPayload.sanitizedText).not.toContain('Northstar Digital LLC');
+    expect(session.sanitizedPayload.sanitizedText).not.toContain('Project Borealis');
+    expect(session.leakedActiveCount).toBe(0);
+
+    const rehydrated = rehydrateText('Risk found for [ORG_1] on [PROJECT_1].', session.entries);
+    expect(rehydrated.fullText).toBe('Risk found for Northstar Digital LLC on Project Borealis.');
   });
 });

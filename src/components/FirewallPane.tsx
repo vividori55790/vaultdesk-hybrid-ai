@@ -1,31 +1,116 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
+  ArrowLeft,
   Cloud,
   Code2,
   Columns2,
   Cpu,
   Eye,
+  Filter,
+  Highlighter,
   Loader2,
   Plus,
+  Search,
   ShieldCheck,
   Sparkles,
   Tag,
   X,
 } from 'lucide-react';
 import { type SemanticRedactionSuggestion } from '../lib/hybridRouter';
-import { type FirewallSession } from '../lib/piiFirewall';
+import {
+  type DiffSegment,
+  type FirewallSession,
+  type ManualRedactionRule,
+  type PiiCategory,
+} from '../lib/piiFirewall';
 import { playRedactionClick } from '../lib/studioSound';
 import { PrivacyBoundaryIndicator } from './PrivacyBoundaryIndicator';
 
+interface SegmentLine {
+  readonly lineNumber: number;
+  readonly segments: readonly DiffSegment[];
+  readonly hasRedaction: boolean;
+  readonly plainText: string;
+}
+
+function splitSegmentsIntoLines(segments: readonly DiffSegment[]): SegmentLine[] {
+  const lines: Array<{ segments: DiffSegment[]; hasRedaction: boolean; plainText: string }> = [
+    { segments: [], hasRedaction: false, plainText: '' },
+  ];
+
+  for (const seg of segments) {
+    const parts = seg.text.split('\n');
+    for (let i = 0; i < parts.length; i += 1) {
+      const part = parts[i] ?? '';
+      if (i > 0) {
+        lines.push({ segments: [], hasRedaction: false, plainText: '' });
+      }
+      const current = lines[lines.length - 1];
+      if (current && part.length > 0) {
+        current.segments.push({ ...seg, text: part });
+        current.plainText += part;
+        if (seg.kind === 'redacted') {
+          current.hasRedaction = true;
+        }
+      }
+    }
+  }
+
+  return lines.map((line, index) => ({
+    lineNumber: index + 1,
+    segments: line.segments,
+    hasRedaction: line.hasRedaction,
+    plainText: line.plainText,
+  }));
+}
+
+function countPhraseOccurrences(haystack: string, needle: string): number {
+  const clean = needle.trim().toLowerCase();
+  if (clean.length < 2) return 0;
+  const lower = haystack.toLowerCase();
+  let count = 0;
+  let pos = 0;
+  while (pos < lower.length) {
+    const idx = lower.indexOf(clean, pos);
+    if (idx === -1) break;
+    count += 1;
+    pos = idx + clean.length;
+  }
+  return count;
+}
+
+const LABEL_OPTIONS: ReadonlyArray<{
+  readonly category: PiiCategory;
+  readonly label: string;
+  readonly badge: string;
+}> = [
+  { category: 'PERSON', label: 'Person', badge: '[PERSON]' },
+  { category: 'ORG', label: 'Org / Co.', badge: '[ORG]' },
+  { category: 'PROJECT', label: 'Project', badge: '[PROJECT]' },
+  { category: 'ADDRESS', label: 'Address', badge: '[ADDRESS]' },
+  { category: 'ID', label: 'ID / Ref', badge: '[ID]' },
+  { category: 'CUSTOM', label: 'Custom', badge: '[CUSTOM]' },
+];
+
+function inferCategoryFromReason(reason: string): PiiCategory {
+  const lower = reason.toLowerCase();
+  if (/org|company|corp|vendor|clinic|hospital|agency|firm/.test(lower)) return 'ORG';
+  if (/project|codename|initiative|product/.test(lower)) return 'PROJECT';
+  if (/person|name|client|patient|doctor|contact|employee/.test(lower)) return 'PERSON';
+  if (/addr|street|city|location/.test(lower)) return 'ADDRESS';
+  if (/id|account|reference|invoice|policy|case/.test(lower)) return 'ID';
+  return 'CUSTOM';
+}
+
 export interface FirewallPaneProps {
   readonly session: FirewallSession;
-  readonly manualTerms: readonly string[];
+  readonly manualRules: readonly ManualRedactionRule[];
   readonly suggestedManualTerm: string | null;
   readonly aiMaskSuggestions: readonly SemanticRedactionSuggestion[];
   readonly aiMaskSource: 'on_device_ai' | 'local_heuristic' | null;
   readonly isSuggestingMasks: boolean;
   readonly onSuggestAiMasks: () => void;
-  readonly onAddManualTerm: (term: string) => void;
+  readonly onAddManualTerm: (term: string, category?: PiiCategory) => void;
   readonly onRemoveManualTerm: (term: string) => void;
   readonly onToggleToken: (token: string) => void;
   readonly isOnline: boolean;
@@ -34,19 +119,127 @@ export interface FirewallPaneProps {
   readonly isRunningCloudEscalation: boolean;
   readonly onRunLocalTriage: () => void;
   readonly onRunCloudEscalation: () => void;
+  readonly onBackToDocument?: () => void;
 }
 
 export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
   const [viewMode, setViewMode] = useState<'diff' | 'split' | 'json'>('diff');
+  const [maskedOnlyLines, setMaskedOnlyLines] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showAllTokens, setShowAllTokens] = useState(false);
   const [customInput, setCustomInput] = useState('');
+  const [customCategory, setCustomCategory] = useState<PiiCategory>('CUSTOM');
+  const [selectedPhrase, setSelectedPhrase] = useState<string | null>(null);
+  const inspectorRef = useRef<HTMLDivElement | null>(null);
+
+  const sanitizedLines = useMemo(
+    () => splitSegmentsIntoLines(props.session.sanitizedSegments),
+    [props.session.sanitizedSegments],
+  );
+  const rawLines = useMemo(
+    () => splitSegmentsIntoLines(props.session.rawSegments),
+    [props.session.rawSegments],
+  );
+
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const maskedLineCount = useMemo(
+    () => sanitizedLines.filter((l) => l.hasRedaction).length,
+    [sanitizedLines],
+  );
+
+  const filteredSanitizedLines = useMemo(
+    () =>
+      sanitizedLines.filter((line) => {
+        if (maskedOnlyLines && !line.hasRedaction) return false;
+        if (normalizedSearch.length > 0 && !line.plainText.toLowerCase().includes(normalizedSearch)) {
+          return false;
+        }
+        return true;
+      }),
+    [sanitizedLines, maskedOnlyLines, normalizedSearch],
+  );
+
+  const filteredRawLines = useMemo(
+    () =>
+      rawLines.filter((line, idx) => {
+        const pairedSanitized = sanitizedLines[idx];
+        const hasMask = line.hasRedaction || (pairedSanitized?.hasRedaction ?? false);
+        if (maskedOnlyLines && !hasMask) return false;
+        if (
+          normalizedSearch.length > 0 &&
+          !line.plainText.toLowerCase().includes(normalizedSearch) &&
+          !(pairedSanitized?.plainText.toLowerCase().includes(normalizedSearch) ?? false)
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [rawLines, sanitizedLines, maskedOnlyLines, normalizedSearch],
+  );
+
+  const selectedOccurrenceCount = useMemo(
+    () => (selectedPhrase ? countPhraseOccurrences(props.session.rawText, selectedPhrase) : 0),
+    [props.session.rawText, selectedPhrase],
+  );
+
+  const activeCategorySummary = useMemo(
+    () =>
+      (Object.entries(props.session.sanitizedPayload.categories) as Array<[PiiCategory, number]>)
+        .filter(([, count]) => count > 0),
+    [props.session.sanitizedPayload.categories],
+  );
+
+  const visibleEntries = showAllTokens
+    ? props.session.entries
+    : props.session.entries.slice(0, 18);
+  const hiddenEntryCount = Math.max(0, props.session.entries.length - visibleEntries.length);
 
   const handleAddSubmit = (event: FormEvent): void => {
     event.preventDefault();
     const trimmed = customInput.trim();
     if (trimmed.length >= 2) {
       playRedactionClick(true);
-      props.onAddManualTerm(trimmed);
+      props.onAddManualTerm(trimmed, customCategory);
       setCustomInput('');
+    }
+  };
+
+  const handleInspectSelection = (): void => {
+    if (viewMode === 'json' || typeof window === 'undefined') {
+      return;
+    }
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed) {
+      return;
+    }
+    const container = inspectorRef.current;
+    if (
+      container !== null &&
+      sel.anchorNode !== null &&
+      sel.focusNode !== null &&
+      (!container.contains(sel.anchorNode) || !container.contains(sel.focusNode))
+    ) {
+      return;
+    }
+    const text = sel.toString().replace(/\s+/g, ' ').trim();
+    if (
+      text.length < 2 ||
+      text.length > 120 ||
+      /^\[[A-Z0-9_]+\]$/.test(text) ||
+      text === 'Unmask'
+    ) {
+      return;
+    }
+    setSelectedPhrase(text);
+  };
+
+  const handleApplySelectedLabel = (category: PiiCategory): void => {
+    if (!selectedPhrase) return;
+    playRedactionClick(true);
+    props.onAddManualTerm(selectedPhrase, category);
+    setSelectedPhrase(null);
+    if (typeof window !== 'undefined') {
+      window.getSelection()?.removeAllRanges();
     }
   };
 
@@ -58,8 +251,8 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
 
   const showSuggestedChip =
     props.suggestedManualTerm !== null &&
-    !props.manualTerms.some(
-      (t) => t.toLowerCase() === props.suggestedManualTerm?.toLowerCase(),
+    !props.manualRules.some(
+      (r) => r.term.toLowerCase() === props.suggestedManualTerm?.toLowerCase(),
     );
 
   const renderTactileRedactionBar = (
@@ -96,17 +289,32 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
       aria-labelledby="pane-firewall-heading"
       className="flex h-full flex-col rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-5 shadow-[0_1px_3px_rgba(20,22,27,0.05)]"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8E4DB] pb-3.5">
-        <div className="flex items-center gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8E4DB] pb-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {props.onBackToDocument && (
+            <button
+              type="button"
+              onClick={props.onBackToDocument}
+              className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#D4CFC4] bg-[#F7F5F0] px-2 text-[11px] font-semibold text-[#3F4450] transition-colors hover:bg-[#ECE8DF] hover:text-[#14161B]"
+            >
+              <ArrowLeft className="h-3 w-3" aria-hidden="true" />
+              <span>1. Document</span>
+            </button>
+          )}
           <span className="flex h-6 w-6 items-center justify-center rounded-md border border-[#0369A1]/30 bg-[#E0F2FE] text-xs font-bold text-[#075985]">
             2
           </span>
-          <h2 id="pane-firewall-heading" className="text-sm font-semibold tracking-tight text-[#14161B]">
+          <h2 id="pane-firewall-heading" className="text-sm font-bold tracking-tight text-[#14161B]">
             Firewall &amp; X-Ray
           </h2>
           <span className="rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#065F46]">
             {props.session.sanitizedPayload.redactionCount} redaction(s) active
           </span>
+          {activeCategorySummary.length > 0 && (
+            <span className="hidden font-mono text-[10px] text-[#5A5F6D] md:inline">
+              {activeCategorySummary.map(([cat, count]) => `${cat}:${count}`).join(' · ')}
+            </span>
+          )}
         </div>
 
         <div className="inline-flex rounded-lg border border-[#DDD7CB] bg-[#F7F5F0] p-0.5">
@@ -154,7 +362,7 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
 
       {/* Compact Manual Redaction Bar */}
       <div className="mt-3.5">
-        <form onSubmit={handleAddSubmit} className="flex gap-2">
+        <form onSubmit={handleAddSubmit} className="flex flex-wrap gap-2 sm:flex-nowrap">
           <label htmlFor="manual-redact-input" className="sr-only">
             Add custom sensitive term to mask
           </label>
@@ -163,9 +371,24 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
             type="text"
             value={customInput}
             onChange={(e) => setCustomInput(e.target.value)}
-            placeholder="Mask extra word or name…"
+            placeholder="Type word or highlight text below to mask…"
             className="h-9 min-w-0 flex-1 rounded-lg border border-[#D4CFC4] bg-[#FAFAF7] px-3 text-xs text-[#14161B] placeholder:text-[#6B707D] transition-colors duration-200 ease-editorial focus:border-[#059669] focus:bg-[#FFFFFF]"
           />
+          <label htmlFor="manual-redact-label" className="sr-only">
+            Mask label category
+          </label>
+          <select
+            id="manual-redact-label"
+            value={customCategory}
+            onChange={(e) => setCustomCategory(e.target.value as PiiCategory)}
+            className="h-9 rounded-lg border border-[#D4CFC4] bg-[#F7F5F0] px-2 text-xs font-semibold text-[#14161B] focus:border-[#059669] focus:bg-[#FFFFFF]"
+          >
+            {LABEL_OPTIONS.map((opt) => (
+              <option key={opt.category} value={opt.category}>
+                {opt.badge}
+              </option>
+            ))}
+          </select>
           <button
             type="submit"
             disabled={customInput.trim().length < 2}
@@ -207,7 +430,7 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
                 onClick={() => {
                   playRedactionClick(true);
                   for (const s of props.aiMaskSuggestions) {
-                    props.onAddManualTerm(s.term);
+                    props.onAddManualTerm(s.term, inferCategoryFromReason(s.reason));
                   }
                 }}
                 className="text-[11px] font-semibold text-[#075985] underline-offset-2 hover:underline"
@@ -216,33 +439,36 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
               </button>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {props.aiMaskSuggestions.map((item) => (
-                <button
-                  key={`ai-sug-${item.term}`}
-                  type="button"
-                  onClick={() => {
-                    playRedactionClick(true);
-                    props.onAddManualTerm(item.term);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#0284C7]/45 bg-[#FFFFFF] px-2.5 py-0.5 text-[11px] font-medium text-[#0C4A6E] transition-colors hover:bg-[#E0F2FE]"
-                >
-                  <Plus className="h-3 w-3 text-[#0284C7]" aria-hidden="true" />
-                  <span>{item.term}</span>
-                  <span className="text-[10px] text-[#5A5F6D]">· {item.reason}</span>
-                </button>
-              ))}
+              {props.aiMaskSuggestions.map((item) => {
+                const inferred = inferCategoryFromReason(item.reason);
+                return (
+                  <button
+                    key={`ai-sug-${item.term}`}
+                    type="button"
+                    onClick={() => {
+                      playRedactionClick(true);
+                      props.onAddManualTerm(item.term, inferred);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border border-[#0284C7]/45 bg-[#FFFFFF] px-2.5 py-0.5 text-[11px] font-medium text-[#0C4A6E] transition-colors hover:bg-[#E0F2FE]"
+                  >
+                    <Plus className="h-3 w-3 text-[#0284C7]" aria-hidden="true" />
+                    <span>{item.term}</span>
+                    <span className="font-mono text-[10px] text-[#0369A1]">[{inferred}]</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
 
-        {(showSuggestedChip || props.manualTerms.length > 0 || props.session.entries.length > 0) && (
+        {(showSuggestedChip || props.manualRules.length > 0 || props.session.entries.length > 0) && (
           <div className="mt-2.5 flex max-h-24 flex-wrap items-center gap-1.5 overflow-y-auto">
             {showSuggestedChip && props.suggestedManualTerm !== null && (
               <button
                 type="button"
                 onClick={() => {
                   playRedactionClick(true);
-                  props.onAddManualTerm(props.suggestedManualTerm ?? '');
+                  props.onAddManualTerm(props.suggestedManualTerm ?? '', 'CUSTOM');
                 }}
                 className="inline-flex items-center gap-1 rounded-full border border-dashed border-[#B45309]/60 bg-[#FFFBEB] px-2.5 py-0.5 text-[11px] font-semibold text-[#92400E] transition-colors duration-200 ease-editorial hover:bg-[#FEF3C7]"
               >
@@ -250,27 +476,32 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
                 Mask "{props.suggestedManualTerm}"
               </button>
             )}
-            {props.manualTerms.map((term) => (
+            {props.manualRules.map((rule) => (
               <span
-                key={term}
+                key={rule.term}
                 className="inline-flex items-center gap-1 rounded-full border border-[#059669]/35 bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-medium text-[#065F46]"
               >
                 <Tag className="h-2.5 w-2.5" aria-hidden="true" />
-                <span>{term}</span>
+                <span>{rule.term}</span>
+                {rule.category && rule.category !== 'CUSTOM' && (
+                  <span className="font-mono text-[9px] font-bold text-[#047857]">
+                    {rule.category}
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => {
                     playRedactionClick(false);
-                    props.onRemoveManualTerm(term);
+                    props.onRemoveManualTerm(rule.term);
                   }}
-                  aria-label={`Remove manual term ${term}`}
+                  aria-label={`Remove manual term ${rule.term}`}
                   className="rounded-full p-0.5 hover:bg-[#D1FAE5]"
                 >
                   <X className="h-2.5 w-2.5" aria-hidden="true" />
                 </button>
               </span>
             ))}
-            {props.session.entries.map((entry) => (
+            {visibleEntries.map((entry) => (
               <button
                 key={entry.token}
                 type="button"
@@ -290,64 +521,216 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
                 <span className="text-[10px] opacity-80">×{entry.occurrences}</span>
               </button>
             ))}
+            {hiddenEntryCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowAllTokens(true)}
+                className="rounded-md border border-[#D4CFC4] bg-[#F7F5F0] px-2 py-0.5 text-[10px] font-semibold text-[#3F4450] hover:bg-[#ECE8DF]"
+              >
+                +{hiddenEntryCount} more
+              </button>
+            )}
           </div>
         )}
       </div>
 
-      {/* Payload Inspector Body */}
-      <div className="mt-3.5 flex-1 overflow-y-auto rounded-xl border border-[#DDD7CB] bg-[#FAFAF7] p-4">
+      {/* Long-Document Audit Toolbar (Supports up to 9,216 tokens cleanly!) */}
+      {props.session.rawText.trim().length > 0 && viewMode !== 'json' && (
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E8E4DB] bg-[#F7F5F0]/80 px-3 py-1.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              aria-pressed={!maskedOnlyLines}
+              onClick={() => setMaskedOnlyLines(false)}
+              className={`rounded-md px-2 py-0.5 font-semibold transition-colors ${
+                !maskedOnlyLines
+                  ? 'bg-[#FFFFFF] text-[#14161B] shadow-2xs'
+                  : 'text-[#5A5F6D] hover:text-[#14161B]'
+              }`}
+            >
+              All Lines ({sanitizedLines.length})
+            </button>
+            <button
+              type="button"
+              aria-pressed={maskedOnlyLines}
+              onClick={() => setMaskedOnlyLines(true)}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold transition-colors ${
+                maskedOnlyLines
+                  ? 'bg-[#ECFDF5] text-[#065F46] shadow-2xs'
+                  : 'text-[#5A5F6D] hover:text-[#14161B]'
+              }`}
+            >
+              <Filter className="h-3 w-3" aria-hidden="true" />
+              Masked Only ({maskedLineCount})
+            </button>
+          </div>
+
+          <div className="relative flex items-center">
+            <Search
+              className="pointer-events-none absolute left-2 h-3 w-3 text-[#6B707D]"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Filter text or [TOKEN]…"
+              aria-label="Filter document lines by word or token"
+              className="h-7 w-44 rounded-lg border border-[#D4CFC4] bg-[#FFFFFF] pl-7 pr-2 text-[11px] text-[#14161B] placeholder:text-[#6B707D] focus:border-[#059669] sm:w-56"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Pinned Drag-Select Label Picker Bar (Always stays visible above scroll area, even on page 15!) */}
+      {selectedPhrase !== null ? (
+        <div
+          role="region"
+          aria-label="Assign redaction label to selected text"
+          className="dossier-enter mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#059669] bg-[#ECFDF5] px-3 py-2 shadow-xs"
+        >
+          <div className="flex min-w-0 items-center gap-2 text-xs">
+            <Highlighter className="h-3.5 w-3.5 shrink-0 text-[#059669]" aria-hidden="true" />
+            <span className="truncate font-semibold text-[#065F46]">
+              Label &ldquo;{selectedPhrase}&rdquo;
+              {selectedOccurrenceCount > 1 ? ` (all ${selectedOccurrenceCount}× in doc)` : ''} as:
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {LABEL_OPTIONS.map((opt) => (
+              <button
+                key={`sel-${opt.category}`}
+                type="button"
+                onClick={() => handleApplySelectedLabel(opt.category)}
+                className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#18181B] bg-[#18181B] px-2 font-mono text-[10px] font-semibold text-[#FFFFFF] transition-colors hover:border-[#047857] hover:bg-[#047857]"
+              >
+                {opt.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setSelectedPhrase(null)}
+              aria-label="Cancel text selection label picker"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#A7F3D0] bg-[#FFFFFF] text-[#065F46] hover:bg-[#D1FAE5]"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      ) : (
+        props.session.rawText.trim().length > 0 &&
+        viewMode !== 'json' && (
+          <p className="mt-2 flex items-center gap-1.5 text-[11px] text-[#5A5F6D]">
+            <Highlighter className="h-3 w-3 text-[#059669]" aria-hidden="true" />
+            <span>
+              <strong>Drag-select any word or phrase below</strong> to mask all occurrences with a
+              chosen label · Click any black bar to unmask.
+            </span>
+          </p>
+        )
+      )}
+
+      {/* Bounded Scrollable Payload Inspector Body (Scales cleanly up to 9,216 tokens) */}
+      <div
+        ref={inspectorRef}
+        onMouseUp={handleInspectSelection}
+        onKeyUp={handleInspectSelection}
+        className="mt-2 max-h-[52vh] min-h-[240px] flex-1 overflow-y-auto rounded-xl border border-[#DDD7CB] bg-[#FAFAF7] p-4"
+      >
         {props.session.rawText.trim().length === 0 ? (
           <div className="flex h-48 items-center justify-center text-center text-xs text-[#5A5F6D]">
             Masked preview appears here automatically.
           </div>
         ) : viewMode === 'diff' ? (
-          <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-[#14161B]">
-            {props.session.sanitizedSegments.map((seg, idx) =>
-              seg.kind === 'redacted' ? (
-                renderTactileRedactionBar(seg.token, seg.category, `${seg.token ?? 'tok'}-${idx}`)
-              ) : (
-                <span key={`plain-${idx}`}>{seg.text}</span>
-              ),
-            )}
-          </pre>
+          filteredSanitizedLines.length === 0 ? (
+            <div className="flex h-32 items-center justify-center text-xs text-[#5A5F6D]">
+              No matching lines found for current filter.
+            </div>
+          ) : (
+            <div className="space-y-0.5 font-mono text-xs leading-relaxed text-[#14161B]">
+              {filteredSanitizedLines.map((line) => (
+                <div key={`sline-${line.lineNumber}`} className="flex items-start gap-3">
+                  {(maskedOnlyLines || sanitizedLines.length > 25) && (
+                    <span className="w-8 shrink-0 select-none text-right text-[10px] text-[#8A8478]">
+                      {line.lineNumber}
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1 whitespace-pre-wrap break-words">
+                    {line.segments.length === 0
+                      ? '\u00A0'
+                      : line.segments.map((seg, idx) =>
+                          seg.kind === 'redacted' ? (
+                            renderTactileRedactionBar(
+                              seg.token,
+                              seg.category,
+                              `${seg.token ?? 'tok'}-${line.lineNumber}-${idx}`,
+                            )
+                          ) : (
+                            <span key={`plain-${line.lineNumber}-${idx}`}>{seg.text}</span>
+                          ),
+                        )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )
         ) : viewMode === 'split' ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-[#FECDD3] bg-[#FFF5F5] p-3">
               <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[#9F1239]">
                 Local Raw (Stays in Browser)
               </p>
-              <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-[#14161B]">
-                {props.session.rawSegments.map((seg, idx) =>
-                  seg.kind === 'redacted' ? (
-                    <mark
-                      key={`raw-${seg.token ?? 'tok'}-${idx}`}
-                      className="mx-0.5 rounded border border-[#FDA4AF] bg-[#FFE4E6] px-1 py-0.5 font-semibold text-[#9F1239]"
-                    >
-                      {seg.text}
-                    </mark>
-                  ) : (
-                    <span key={`raw-p-${idx}`}>{seg.text}</span>
-                  ),
-                )}
-              </pre>
+              <div className="space-y-0.5 font-mono text-[11px] leading-relaxed text-[#14161B]">
+                {filteredRawLines.map((line) => (
+                  <div
+                    key={`rline-${line.lineNumber}`}
+                    className="whitespace-pre-wrap break-words"
+                  >
+                    {line.segments.length === 0
+                      ? '\u00A0'
+                      : line.segments.map((seg, idx) =>
+                          seg.kind === 'redacted' ? (
+                            <mark
+                              key={`raw-${seg.token ?? 'tok'}-${line.lineNumber}-${idx}`}
+                              className="mx-0.5 rounded border border-[#FDA4AF] bg-[#FFE4E6] px-1 py-0.5 font-semibold text-[#9F1239]"
+                            >
+                              {seg.text}
+                            </mark>
+                          ) : (
+                            <span key={`raw-p-${line.lineNumber}-${idx}`}>{seg.text}</span>
+                          ),
+                        )}
+                  </div>
+                ))}
+              </div>
             </div>
             <div className="rounded-xl border border-[#A7F3D0] bg-[#FFFFFF] p-3">
               <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[#065F46]">
                 Sanitized Outbound (0 B Raw PII)
               </p>
-              <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-[#14161B]">
-                {props.session.sanitizedSegments.map((seg, idx) =>
-                  seg.kind === 'redacted' ? (
-                    renderTactileRedactionBar(
-                      seg.token,
-                      seg.category,
-                      `san-${seg.token ?? 'tok'}-${idx}`,
-                    )
-                  ) : (
-                    <span key={`san-p-${idx}`}>{seg.text}</span>
-                  ),
-                )}
-              </pre>
+              <div className="space-y-0.5 font-mono text-[11px] leading-relaxed text-[#14161B]">
+                {filteredSanitizedLines.map((line) => (
+                  <div
+                    key={`ssline-${line.lineNumber}`}
+                    className="whitespace-pre-wrap break-words"
+                  >
+                    {line.segments.length === 0
+                      ? '\u00A0'
+                      : line.segments.map((seg, idx) =>
+                          seg.kind === 'redacted' ? (
+                            renderTactileRedactionBar(
+                              seg.token,
+                              seg.category,
+                              `san-${seg.token ?? 'tok'}-${line.lineNumber}-${idx}`,
+                            )
+                          ) : (
+                            <span key={`san-p-${line.lineNumber}-${idx}`}>{seg.text}</span>
+                          ),
+                        )}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         ) : (
