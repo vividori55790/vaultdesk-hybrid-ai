@@ -161,6 +161,8 @@ export function TelemetryHud(props: TelemetryHudProps): React.JSX.Element {
   const canWarmNano =
     props.nanoState !== 'unsupported_browser' && !props.isInitializingNano;
 
+  const isFirewallActive =
+    props.redactionCount > 0 || props.isRunningLocalTriage || props.isRunningCloudEscalation;
   const isLocalActive = props.isRunningLocalTriage || props.inferenceSource === 'on_device';
   const isCloudActive = props.isRunningCloudEscalation || props.inferenceSource === 'in_cloud';
 
@@ -169,23 +171,44 @@ export function TelemetryHud(props: TelemetryHudProps): React.JSX.Element {
       aria-label="Live Hybrid AI Pipeline Status"
       className="rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-4 shadow-[0_1px_2px_rgba(20,22,27,0.04)]"
     >
-      {/* Visual 3-Node AI Pipeline */}
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.09em] text-[#5A5F6D]">
+          Engine Runtime Status · Under the Hood
+        </span>
+        <span className="text-[11px] text-[#5A5F6D]">
+          Lit green/blue nodes show which engine is active right now
+        </span>
+      </div>
+
+      {/* Visual 3-Engine Runtime Strip (Unnumbered so it never conflicts with Workflow Steps 1-3) */}
       <div className="grid grid-cols-1 items-stretch gap-2.5 md:grid-cols-[1fr_auto_1fr_auto_1fr]">
-        {/* Node 1: Local Privacy Firewall */}
+        {/* Engine A: Local Privacy Firewall */}
         <div
-          className={`flex flex-col justify-between rounded-xl border p-3 transition-colors duration-300 ease-editorial ${
-            props.redactionCount > 0
-              ? 'border-[#059669]/45 bg-[#ECFDF5]/60'
+          className={`flex flex-col justify-between rounded-xl border p-3 transition-all duration-300 ease-editorial ${
+            isFirewallActive
+              ? 'border-[#059669] bg-[#ECFDF5]/80 shadow-[0_4px_14px_rgba(5,150,105,0.10)] ring-2 ring-[#059669]/20'
               : 'border-[#E5E0D6] bg-[#F7F5F0]/70'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14161B]">
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#14161B]">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  isFirewallActive ? 'led-beacon bg-[#059669]' : 'bg-[#059669]/60'
+                }`}
+                aria-hidden="true"
+              />
               <ShieldCheck className="h-4 w-4 text-[#059669]" aria-hidden="true" />
-              <span>1. Local PII Firewall</span>
+              <span>Local PII Firewall</span>
             </span>
-            <span className="rounded-full border border-[#059669]/30 bg-[#D1FAE5] px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#065F46]">
-              ALWAYS ON
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide ${
+                isFirewallActive
+                  ? 'bg-[#059669] text-[#FFFFFF]'
+                  : 'border border-[#059669]/30 bg-[#D1FAE5] text-[#065F46]'
+              }`}
+            >
+              {isFirewallActive ? '● ACTIVE' : 'ALWAYS ON'}
             </span>
           </div>
           <p className="mt-1.5 text-xs text-[#4B505C]">
@@ -198,20 +221,40 @@ export function TelemetryHud(props: TelemetryHudProps): React.JSX.Element {
           </p>
         </div>
 
-        <div className="hidden items-center justify-center text-[#8B867C] md:flex" aria-hidden="true">
-          <ArrowRight className="h-4 w-4" />
+        <div className="hidden items-center justify-center md:flex" aria-hidden="true">
+          <div
+            className={`flex h-7 w-7 items-center justify-center rounded-full border transition-all duration-300 ${
+              isLocalActive
+                ? 'border-[#059669] bg-[#ECFDF5] text-[#059669]'
+                : 'border-[#E5E0D6] bg-[#F7F5F0] text-[#8B867C]'
+            }`}
+          >
+            <ArrowRight className="h-3.5 w-3.5" />
+          </div>
         </div>
 
         {/* Node 2: On-Device AI (Chrome Gemini Nano) */}
         <div
-          className={`flex flex-col justify-between rounded-xl border p-3 transition-colors duration-300 ease-editorial ${
+          className={`flex flex-col justify-between rounded-xl border p-3 transition-all duration-300 ease-editorial ${
             isLocalActive
-              ? 'border-[#059669] bg-[#ECFDF5]/70 ring-1 ring-[#059669]/25'
+              ? 'border-[#059669] bg-[#ECFDF5]/85 shadow-[0_4px_16px_rgba(5,150,105,0.14)] ring-2 ring-[#059669]/25'
               : 'border-[#E5E0D6] bg-[#F7F5F0]/70'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14161B]">
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#14161B]">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  props.isRunningLocalTriage
+                    ? 'led-beacon bg-[#059669]'
+                    : isLocalActive
+                      ? 'bg-[#059669]'
+                      : props.nanoState === 'available'
+                        ? 'bg-[#10B981]/60'
+                        : 'bg-[#D97706]/70'
+                }`}
+                aria-hidden="true"
+              />
               <Cpu
                 className={`h-4 w-4 ${
                   nanoInfo.tone === 'emerald'
@@ -222,18 +265,28 @@ export function TelemetryHud(props: TelemetryHudProps): React.JSX.Element {
                 }`}
                 aria-hidden="true"
               />
-              <span>2. On-Device AI (Nano 4)</span>
+              <span>On-Device AI (Nano 4)</span>
             </span>
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide ${
-                nanoInfo.tone === 'emerald'
-                  ? 'border border-[#059669]/30 bg-[#D1FAE5] text-[#065F46]'
-                  : nanoInfo.tone === 'amber'
-                    ? 'border border-[#D97706]/30 bg-[#FEF3C7] text-[#92400E]'
-                    : 'border border-[#D4CFC4] bg-[#ECE8DF] text-[#3F4450]'
+                props.isRunningLocalTriage
+                  ? 'bg-[#059669] text-[#FFFFFF]'
+                  : isLocalActive
+                    ? 'bg-[#065F46] text-[#FFFFFF]'
+                    : nanoInfo.tone === 'emerald'
+                      ? 'border border-[#059669]/30 bg-[#D1FAE5] text-[#065F46]'
+                      : nanoInfo.tone === 'amber'
+                        ? 'border border-[#D97706]/30 bg-[#FEF3C7] text-[#92400E]'
+                        : 'border border-[#D4CFC4] bg-[#ECE8DF] text-[#3F4450]'
               }`}
             >
-              {props.nanoState === 'available' ? 'LIVE' : 'FALLBACK'}
+              {props.isRunningLocalTriage
+                ? '● RUNNING'
+                : isLocalActive
+                  ? '● USED'
+                  : props.nanoState === 'available'
+                    ? 'LIVE'
+                    : 'FALLBACK'}
             </span>
           </div>
           <p className="mt-1.5 text-xs text-[#4B505C]">{nanoInfo.label}</p>
@@ -259,41 +312,73 @@ export function TelemetryHud(props: TelemetryHudProps): React.JSX.Element {
           </div>
         </div>
 
-        <div className="hidden items-center justify-center text-[#8B867C] md:flex" aria-hidden="true">
-          <ArrowRight className="h-4 w-4" />
+        <div className="hidden items-center justify-center md:flex" aria-hidden="true">
+          <div
+            className={`flex h-7 w-7 items-center justify-center rounded-full border transition-all duration-300 ${
+              isCloudActive
+                ? 'border-[#0284C7] bg-[#F0F9FF] text-[#0284C7]'
+                : 'border-[#E5E0D6] bg-[#F7F5F0] text-[#8B867C]'
+            }`}
+          >
+            <ArrowRight className="h-3.5 w-3.5" />
+          </div>
         </div>
 
         {/* Node 3: Cloud AI (Firebase AI Logic + App Check) */}
         <div
-          className={`flex flex-col justify-between rounded-xl border p-3 transition-colors duration-300 ease-editorial ${
+          className={`flex flex-col justify-between rounded-xl border p-3 transition-all duration-300 ease-editorial ${
             isCloudActive
-              ? 'border-[#0369A1] bg-[#F0F9FF] ring-1 ring-[#0369A1]/25'
+              ? 'border-[#0284C7] bg-[#F0F9FF] shadow-[0_4px_16px_rgba(2,132,199,0.14)] ring-2 ring-[#0284C7]/25'
               : 'border-[#E5E0D6] bg-[#F7F5F0]/70'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14161B]">
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#14161B]">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  props.isRunningCloudEscalation
+                    ? 'led-beacon bg-[#0284C7]'
+                    : isCloudActive
+                      ? 'bg-[#0284C7]'
+                      : props.isOnline
+                        ? 'bg-[#0284C7]/50'
+                        : 'bg-[#D97706]'
+                }`}
+                aria-hidden="true"
+              />
               <Cloud
                 className={`h-4 w-4 ${
                   cloudInfo.tone === 'sky' ? 'text-[#0369A1]' : 'text-[#4B505C]'
                 }`}
                 aria-hidden="true"
               />
-              <span>3. Cloud AI (Firebase)</span>
+              <span>Cloud AI (Firebase)</span>
             </span>
             <span
-              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold tracking-wide ${
-                props.isOnline
-                  ? 'border-[#0369A1]/30 bg-[#E0F2FE] text-[#075985]'
-                  : 'border-[#D97706]/30 bg-[#FEF3C7] text-[#92400E]'
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide ${
+                props.isRunningCloudEscalation
+                  ? 'bg-[#0284C7] text-[#FFFFFF]'
+                  : isCloudActive
+                    ? 'bg-[#075985] text-[#FFFFFF]'
+                    : props.isOnline
+                      ? 'border border-[#0369A1]/30 bg-[#E0F2FE] text-[#075985]'
+                      : 'border border-[#D97706]/30 bg-[#FEF3C7] text-[#92400E]'
               }`}
             >
-              {props.isOnline ? (
-                <Wifi className="h-2.5 w-2.5" aria-hidden="true" />
+              {props.isRunningCloudEscalation ? (
+                '● RUNNING'
+              ) : isCloudActive ? (
+                '● USED'
               ) : (
-                <WifiOff className="h-2.5 w-2.5" aria-hidden="true" />
+                <>
+                  {props.isOnline ? (
+                    <Wifi className="h-2.5 w-2.5" aria-hidden="true" />
+                  ) : (
+                    <WifiOff className="h-2.5 w-2.5" aria-hidden="true" />
+                  )}
+                  {props.isOnline ? 'ONLINE' : 'OFFLINE'}
+                </>
               )}
-              {props.isOnline ? 'ONLINE' : 'OFFLINE'}
             </span>
           </div>
           <p className="mt-1.5 text-xs text-[#4B505C]">{cloudInfo.label}</p>

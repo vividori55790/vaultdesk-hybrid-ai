@@ -16,13 +16,13 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
       screen.getByText(/Analyze sensitive documents with AI — without leaking private data/i),
     ).toBeInTheDocument();
 
-    // Load Freelance Contract sample from guided Quick Start -> opens Step 1 (Document)
-    fireEvent.click(screen.getByRole('button', { name: /Freelance Contract/i }));
-
+    // Enter workspace via unified Start CTA, then pick Freelance Contract sample inside Step 1
+    fireEvent.click(screen.getByRole('button', { name: /Start Analyzing a Document/i }));
     expect(screen.getByRole('tab', { name: /1\. Document/i })).toHaveAttribute(
       'aria-selected',
       'true',
     );
+    fireEvent.click(screen.getByRole('button', { name: /Freelance Contract/i }));
 
     // Switch to Step 2 (Firewall & X-Ray) via the focus stepper tab
     fireEvent.click(screen.getByRole('tab', { name: /2\. Firewall & X-Ray/i }));
@@ -68,6 +68,7 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
     render(<App />);
     await screen.findByText(/App Check: Needs \.env/i);
 
+    fireEvent.click(screen.getByRole('button', { name: /Start Analyzing a Document/i }));
     fireEvent.click(screen.getByRole('button', { name: /Receipt PNG/i }));
 
     await waitFor(() => {
