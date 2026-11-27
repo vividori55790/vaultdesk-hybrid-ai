@@ -1,235 +1,214 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Lock, ShieldCheck, Sparkles } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Lock,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
 
-type ShowcasePhase = 0 | 1 | 2;
-
-const PHASE_DURATION_MS = 2800;
+/**
+ * Ultra-minimal 1-shot visual storyboard (~3.6s, plays ONCE on landing and stops cleanly).
+ * Minimal words — visual ink-wipe & firewall crossing communicate the product in 2 seconds.
+ */
+type StoryBeat = 0 | 1 | 2 | 3;
 
 export function HeroPrivacyShowcase(): React.JSX.Element {
-  const [phase, setPhase] = useState<ShowcasePhase>(0);
-  const [paused, setPaused] = useState(false);
-
-  useEffect(() => {
-    if (paused) return;
+  const [beat, setBeat] = useState<StoryBeat>(() => {
     if (
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
     ) {
+      return 3;
+    }
+    return 0;
+  });
+  const [runId, setRunId] = useState(0);
+
+  useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      setBeat(3);
       return;
     }
-    const id = window.setInterval(() => {
-      setPhase((prev) => ((prev + 1) % 3) as ShowcasePhase);
-    }, PHASE_DURATION_MS);
-    return () => window.clearInterval(id);
-  }, [paused]);
+
+    setBeat(0);
+    const t1 = window.setTimeout(() => setBeat(1), 1050);
+    const t2 = window.setTimeout(() => setBeat(2), 2250);
+    const t3 = window.setTimeout(() => setBeat(3), 3350);
+
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+    };
+  }, [runId]);
+
+  const isMasked = beat >= 1;
+  const isScanning = beat === 1;
+  const isCrossingWall = beat >= 2;
+  const isResolved = beat === 3;
 
   return (
     <div
-      aria-label="Animated 3-step demonstration of how VaultDesk protects private documents"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      className="mt-7 rounded-2xl border border-[#E2DDD3] bg-[#F7F5F0] p-4 sm:p-5"
+      aria-label="Visual demonstration of VaultDesk masking private data locally before AI analysis"
+      className="relative mt-6 overflow-hidden rounded-2xl border border-[#DDD7CB] bg-[#F7F5F0] p-4 sm:p-5"
     >
-      {/* Interactive Stage Progress Pills */}
-      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5" role="group" aria-label="Animation stage selector">
-          {(
-            [
-              { idx: 0, label: '1. Private Doc' },
-              { idx: 1, label: '2. Local Masking' },
-              { idx: 2, label: '3. Safe AI Output' },
-            ] as const
-          ).map((item) => {
-            const isActive = phase === item.idx;
-            return (
-              <button
-                key={item.idx}
-                type="button"
-                onClick={() => setPhase(item.idx)}
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all duration-300 ease-editorial ${
-                  isActive
-                    ? 'bg-[#14161B] text-[#FFFFFF] shadow-xs'
-                    : 'bg-[#FFFFFF] text-[#5A5F6D] hover:text-[#14161B]'
+      {/* Visual 3-Part Stage: [Doc on PC] -> [0 B Firewall] -> [AI Result] */}
+      <div className="grid grid-cols-1 items-center gap-3.5 md:grid-cols-[1.1fr_auto_1fr]">
+        {/* LEFT: Mini Document Card */}
+        <div className="relative overflow-hidden rounded-xl border border-[#D4CFC4] bg-[#FFFFFF] p-4 shadow-[0_6px_18px_rgba(20,22,27,0.05)]">
+          {isScanning && <div className="hero-scan-beam" aria-hidden="true" />}
+
+          <div className="flex items-center justify-between gap-2 pb-2.5">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#3F4450]">
+              <Lock className="h-3 w-3 text-[#059669]" aria-hidden="true" />
+              Your Browser
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition-colors duration-300 ${
+                isMasked
+                  ? 'bg-[#D1FAE5] text-[#065F46]'
+                  : 'bg-[#FFE4E6] text-[#9F1239]'
+              }`}
+            >
+              {isMasked ? 'Masked' : 'Raw PII'}
+            </span>
+          </div>
+
+          <div className="space-y-2 border-t border-[#ECE8DF] pt-2.5 font-mono text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-[#6B707D]">Name</span>
+              <span
+                key={`n-${runId}-${isMasked ? 'm' : 'r'}`}
+                className={`rounded px-2 py-0.5 font-semibold transition-all duration-300 ${
+                  isMasked
+                    ? 'ink-wipe bg-[#18181B] text-[#FFFFFF]'
+                    : 'bg-[#FFE4E6] text-[#9F1239]'
                 }`}
               >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full transition-colors ${
-                    isActive ? 'led-beacon bg-[#34D399]' : 'bg-[#CFC9BC]'
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#6B707D]">
-          {paused ? 'Paused · Hover off to resume' : 'Auto-playing workflow preview'}
-        </span>
-      </div>
+                {isMasked ? '[PERSON_1]' : 'Maya Lin'}
+              </span>
+            </div>
 
-      {/* 3 Choreographed Stage Cards */}
-      <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-[1fr_auto_1fr_auto_1fr]">
-        {/* Stage 1: Raw Doc on PC */}
-        <div
-          onClick={() => setPhase(0)}
-          className={`relative cursor-pointer overflow-hidden rounded-xl border p-4 transition-all duration-400 ease-editorial ${
-            phase === 0
-              ? 'border-[#E11D48] bg-[#FFFFFF] shadow-[0_8px_24px_rgba(225,29,72,0.10)] ring-2 ring-[#E11D48]/15'
-              : 'border-[#E2DDD3] bg-[#FFFFFF]/70 opacity-70 hover:opacity-100'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#BE123C]">
-              <Lock className="h-3 w-3" aria-hidden="true" />
-              1. Your Private Doc
-            </span>
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider transition-all ${
-                phase === 0
-                  ? 'bg-[#FFE4E6] text-[#9F1239]'
-                  : 'bg-[#F3F0E9] text-[#6B707D]'
-              }`}
-            >
-              {phase === 0 && <span className="led-beacon h-1.5 w-1.5 rounded-full bg-[#E11D48]" />}
-              {phase === 0 ? 'Stays on PC' : 'Local'}
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-[#6B707D]">Email</span>
+              <span
+                key={`e-${runId}-${isMasked ? 'm' : 'r'}`}
+                className={`rounded px-2 py-0.5 font-semibold transition-all duration-300 ${
+                  isMasked
+                    ? 'ink-wipe bg-[#18181B] text-[#FFFFFF]'
+                    : 'bg-[#FFE4E6] text-[#9F1239]'
+                }`}
+              >
+                {isMasked ? '[EMAIL_1]' : 'maya@acme.com'}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-[#6B707D]">Clause</span>
+              <span
+                className={`rounded px-2 py-0.5 font-sans text-[11px] font-semibold transition-colors duration-300 ${
+                  isResolved
+                    ? 'bg-[#FEF3C7] text-[#92400E]'
+                    : 'bg-[#F7F5F0] text-[#14161B]'
+                }`}
+              >
+                Unlimited Liability · Net-90
+              </span>
+            </div>
           </div>
-          <p className="mt-2.5 font-mono text-[11px] leading-relaxed text-[#2C3038]">
-            Agreement with{' '}
-            <span
-              className={`rounded px-1 py-0.5 font-semibold transition-all duration-300 ${
-                phase === 0
-                  ? 'bg-[#FFE4E6] text-[#9F1239] ring-1 ring-[#FB7185]'
-                  : 'bg-[#F3F0E9] text-[#4B505C]'
-              }`}
-            >
-              Maya Lin
-            </span>{' '}
-            (
-            <span
-              className={`rounded px-1 py-0.5 font-semibold transition-all duration-300 ${
-                phase === 0
-                  ? 'bg-[#FFE4E6] text-[#9F1239] ring-1 ring-[#FB7185]'
-                  : 'bg-[#F3F0E9] text-[#4B505C]'
-              }`}
-            >
-              maya@acme.com
-            </span>
-            ) — Unlimited liability, Net-90 payment.
-          </p>
         </div>
 
-        {/* Arrow 1 -> 2 */}
-        <div className="hidden items-center justify-center md:flex" aria-hidden="true">
+        {/* CENTER: Firewall Shield Gate */}
+        <div className="flex flex-row items-center justify-center gap-2 md:flex-col">
           <div
-            className={`flex h-7 w-7 items-center justify-center rounded-full border transition-all duration-300 ${
-              phase === 1
-                ? 'border-[#059669] bg-[#ECFDF5] text-[#059669] shadow-xs'
-                : 'border-[#DDD7CB] bg-[#FFFFFF] text-[#9CA3AF]'
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[10px] font-bold transition-all duration-300 ease-editorial ${
+              isCrossingWall
+                ? 'border-[#059669] bg-[#ECFDF5] text-[#065F46]'
+                : 'border-[#DDD7CB] bg-[#FFFFFF] text-[#6B707D]'
             }`}
           >
-            <ArrowRight className="h-3.5 w-3.5" />
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>0 B PII</span>
           </div>
-        </div>
-
-        {/* Stage 2: Local Masking (Ink Sweep) */}
-        <div
-          onClick={() => setPhase(1)}
-          className={`relative cursor-pointer overflow-hidden rounded-xl border p-4 transition-all duration-400 ease-editorial ${
-            phase === 1
-              ? 'border-[#059669] bg-[#FFFFFF] shadow-[0_8px_24px_rgba(5,150,105,0.12)] ring-2 ring-[#059669]/20'
-              : 'border-[#E2DDD3] bg-[#FFFFFF]/70 opacity-70 hover:opacity-100'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#065F46]">
-              <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-              2. Masked Locally
-            </span>
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider transition-all ${
-                phase === 1
-                  ? 'bg-[#D1FAE5] text-[#065F46]'
-                  : 'bg-[#F3F0E9] text-[#6B707D]'
-              }`}
-            >
-              {phase === 1 && <span className="led-beacon h-1.5 w-1.5 rounded-full bg-[#059669]" />}
-              0 B PII Leaked
-            </span>
-          </div>
-          <p className="mt-2.5 font-mono text-[11px] leading-relaxed text-[#2C3038]">
-            Agreement with{' '}
-            <span
-              key={`p1-${phase === 1 ? 'active' : 'idle'}`}
-              className={`inline-block rounded bg-[#18181B] px-1.5 py-0.5 font-semibold text-[#FFFFFF] ${
-                phase === 1 ? 'ink-wipe' : ''
-              }`}
-            >
-              [PERSON_1]
-            </span>{' '}
-            (
-            <span
-              key={`e1-${phase === 1 ? 'active' : 'idle'}`}
-              className={`inline-block rounded bg-[#18181B] px-1.5 py-0.5 font-semibold text-[#FFFFFF] ${
-                phase === 1 ? 'ink-wipe' : ''
-              }`}
-            >
-              [EMAIL_1]
-            </span>
-            ) — Unlimited liability, Net-90 payment.
-          </p>
-        </div>
-
-        {/* Arrow 2 -> 3 */}
-        <div className="hidden items-center justify-center md:flex" aria-hidden="true">
           <div
-            className={`flex h-7 w-7 items-center justify-center rounded-full border transition-all duration-300 ${
-              phase === 2
-                ? 'border-[#0284C7] bg-[#F0F9FF] text-[#0284C7] shadow-xs'
+            className={`flex h-8 w-8 items-center justify-center rounded-full border transition-all duration-300 ease-editorial ${
+              isCrossingWall
+                ? 'border-[#059669] bg-[#059669] text-[#FFFFFF]'
                 : 'border-[#DDD7CB] bg-[#FFFFFF] text-[#9CA3AF]'
             }`}
+            aria-hidden="true"
           >
-            <ArrowRight className="h-3.5 w-3.5" />
+            <ArrowRight className="h-4 w-4 rotate-90 md:rotate-0" />
           </div>
         </div>
 
-        {/* Stage 3: Safe AI Risk Insight */}
+        {/* RIGHT: AI Verdict Card */}
         <div
-          onClick={() => setPhase(2)}
-          className={`relative cursor-pointer overflow-hidden rounded-xl border p-4 transition-all duration-400 ease-editorial ${
-            phase === 2
-              ? 'border-[#0284C7] bg-[#FFFFFF] shadow-[0_8px_24px_rgba(2,132,199,0.12)] ring-2 ring-[#0284C7]/20'
-              : 'border-[#E2DDD3] bg-[#FFFFFF]/70 opacity-70 hover:opacity-100'
+          className={`flex min-h-[146px] flex-col justify-between rounded-xl border p-4 transition-all duration-400 ease-editorial ${
+            isResolved
+              ? 'border-[#0284C7] bg-[#FFFFFF] shadow-[0_6px_20px_rgba(2,132,199,0.10)]'
+              : isCrossingWall
+                ? 'border-[#BAE6FD] bg-[#F0F9FF]/70'
+                : 'border-dashed border-[#D4CFC4] bg-[#FAF9F6]'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#075985]">
               <Sparkles className="h-3 w-3" aria-hidden="true" />
-              3. Safe AI Risk Triage
+              AI Risk Audit
             </span>
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider transition-all ${
-                phase === 2
-                  ? 'bg-[#E0F2FE] text-[#075985]'
-                  : 'bg-[#F3F0E9] text-[#6B707D]'
-              }`}
-            >
-              {phase === 2 && <span className="led-beacon h-1.5 w-1.5 rounded-full bg-[#0284C7]" />}
-              {phase === 2 ? 'High Risk' : 'AI Output'}
-            </span>
+            {isResolved && (
+              <button
+                type="button"
+                onClick={() => setRunId((prev) => prev + 1)}
+                aria-label="Replay animation"
+                className="inline-flex items-center gap-1 rounded-md border border-[#DDD7CB] bg-[#F7F5F0] px-2 py-0.5 text-[10px] font-semibold text-[#4B505C] transition-colors hover:border-[#14161B] hover:text-[#14161B]"
+              >
+                <RotateCcw className="h-2.5 w-2.5" aria-hidden="true" />
+                Replay
+              </button>
+            )}
           </div>
-          <div className={`mt-2 ${phase === 2 ? 'dossier-enter' : ''}`}>
-            <p className="text-xs font-bold text-[#14161B]">
-              High Risk Flagged (Offline or Cloud)
-            </p>
-            <p className="mt-1 text-[11px] leading-relaxed text-[#4B505C]">
-              “Unlimited liability &amp; 90-day payment delay found — suggest capping liability at
-              contract value.”
-            </p>
-          </div>
+
+          {!isCrossingWall ? (
+            <div className="my-auto flex items-center justify-center py-4">
+              <span className="h-1.5 w-16 rounded-full bg-[#E5E0D6]" />
+            </div>
+          ) : !isResolved ? (
+            <div className="my-auto space-y-2 py-3">
+              <div className="h-2 w-3/4 animate-pulse rounded-full bg-[#BAE6FD]" />
+              <div className="h-2 w-1/2 animate-pulse rounded-full bg-[#E0F2FE]" />
+            </div>
+          ) : (
+            <div className="dossier-enter mt-2.5 space-y-2">
+              <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#FCD34D] bg-[#FEF3C7] px-2.5 py-1 text-xs font-bold text-[#92400E]">
+                <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>High Risk</span>
+              </div>
+              <p className="text-xs font-semibold text-[#14161B]">
+                Cap liability · Switch to Net-30
+              </p>
+              <span className="inline-block font-mono text-[10px] font-semibold text-[#065F46]">
+                ✓ On-Device or Cloud · 0 B leaked
+              </span>
+            </div>
+          )}
         </div>
+      </div>
+
+      {/* Subtle 1-Run Progress Hairline */}
+      <div className="mt-3.5 h-1 w-full overflow-hidden rounded-full bg-[#E5E0D6]" aria-hidden="true">
+        <div
+          className="h-full rounded-full bg-[#059669] transition-all duration-700 ease-editorial"
+          style={{ width: beat === 0 ? '24%' : beat === 1 ? '56%' : beat === 2 ? '82%' : '100%' }}
+        />
       </div>
     </div>
   );

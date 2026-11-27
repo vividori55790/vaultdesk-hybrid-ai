@@ -751,33 +751,22 @@ function VaultDeskWorkbench(): React.JSX.Element {
           </div>
         </header>
 
-        {/* Guided First-Time Homepage (Animated Visual Story + Single Unified Entry CTA) */}
+        {/* Minimal Visual-First Homepage */}
         {showQuickStart ? (
           <section
             aria-label="Quick start"
-            className="dossier-enter rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-6 shadow-[0_2px_6px_rgba(20,22,27,0.04)] sm:p-10"
+            className="dossier-enter rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-6 shadow-[0_2px_6px_rgba(20,22,27,0.04)] sm:p-9"
           >
-            <div className="mx-auto max-w-5xl">
+            <div className="mx-auto max-w-4xl">
               <div className="text-center">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#065F46]">
-                  Zero-Leak Hybrid AI · Runs Right in Your Browser
-                </span>
-                <h2 className="mt-3 text-2xl font-bold tracking-tight text-[#14161B] sm:text-3xl">
+                <h2 className="text-2xl font-bold tracking-tight text-[#14161B] sm:text-3xl">
                   Analyze sensitive documents with AI — without leaking private data.
                 </h2>
-                <p className="mx-auto mt-2.5 max-w-2xl text-sm leading-relaxed text-[#4B505C]">
-                  Pasting contracts, medical notes, or bills into cloud AI exposes your real name,
-                  email, SSN, and card numbers.{' '}
-                  <strong className="text-[#14161B]">
-                    VaultDesk masks personal details locally first, so AI only ever sees safe
-                    placeholders.
-                  </strong>
-                </p>
               </div>
 
               <HeroPrivacyShowcase />
 
-              <div className="mt-7 flex flex-col items-center gap-2.5">
+              <div className="mt-6 flex justify-center">
                 <button
                   type="button"
                   onClick={() => {
@@ -785,15 +774,11 @@ function VaultDeskWorkbench(): React.JSX.Element {
                     setWorkspaceOpen(true);
                     setActiveStep('document');
                   }}
-                  className="inline-flex h-12 items-center gap-2.5 rounded-xl bg-[#14161B] px-6 text-sm font-semibold text-[#FFFFFF] shadow-[0_8px_20px_rgba(20,22,27,0.16)] transition-all duration-200 ease-editorial hover:bg-[#232730] active:scale-[0.99]"
+                  className="inline-flex h-12 items-center gap-2.5 rounded-xl bg-[#14161B] px-7 text-sm font-semibold text-[#FFFFFF] shadow-[0_8px_20px_rgba(20,22,27,0.16)] transition-all duration-200 ease-editorial hover:bg-[#232730] active:scale-[0.99]"
                 >
                   <span>Start Analyzing a Document</span>
                   <ArrowRight className="h-4 w-4 text-[#34D399]" aria-hidden="true" />
                 </button>
-                <p className="text-xs text-[#5A5F6D]">
-                  Paste or upload your own file, or choose from 4 synthetic demo samples inside Step
-                  1 — zero sign-in, 100% in-memory.
-                </p>
               </div>
             </div>
           </section>

@@ -103,6 +103,23 @@
   }
 }
 
+@keyframes hero-scan-sweep {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(480%);
+    opacity: 0;
+  }
+}
+
 @layer utilities {
   .ease-editorial {
     transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
@@ -142,6 +159,23 @@
 
   .led-beacon {
     animation: led-beacon 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+
+  .hero-scan-beam {
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    height: 36px;
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      rgba(5, 150, 105, 0.18) 55%,
+      rgba(5, 150, 105, 0.36) 95%,
+      transparent
+    );
+    border-bottom: 2px solid #059669;
+    pointer-events: none;
+    animation: hero-scan-sweep 1.25s cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
   }
 }
 
