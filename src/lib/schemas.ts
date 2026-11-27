@@ -32,7 +32,7 @@ export const AppCheckEnvSchema = z.object({
 export type ValidatedAppCheckEnv = z.infer<typeof AppCheckEnvSchema>;
 
 export const RemoteConfigValuesSchema = z.object({
-  cloudModel: z.string().min(3).default('gemini-2.5-flash'),
+  cloudModel: z.string().min(3).default('gemini-3.5-flash-lite'),
   onDeviceTokenLimit: z.number().int().min(512).max(ON_DEVICE_MAX_TOKENS).default(ON_DEVICE_MAX_TOKENS),
   onDeviceTimeoutMs: z.number().int().min(3000).max(300000).default(180000),
   cloudTimeoutMs: z.number().int().min(3000).max(180000).default(120000),
@@ -41,7 +41,7 @@ export const RemoteConfigValuesSchema = z.object({
 export type RemoteConfigValues = z.infer<typeof RemoteConfigValuesSchema>;
 
 export const DEFAULT_REMOTE_CONFIG: RemoteConfigValues = {
-  cloudModel: 'gemini-2.5-flash',
+  cloudModel: 'gemini-3.5-flash-lite',
   onDeviceTokenLimit: ON_DEVICE_MAX_TOKENS,
   onDeviceTimeoutMs: 180000,
   cloudTimeoutMs: 120000,

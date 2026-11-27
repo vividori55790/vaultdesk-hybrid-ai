@@ -1386,7 +1386,11 @@ export interface RunCloudEscalationParams {
   readonly onProgress?: (event: OnDeviceProgressEvent) => void;
 }
 
-const CLOUD_MODEL_FALLBACKS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'] as const;
+const CLOUD_MODEL_FALLBACKS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-4-hydrogen',
+] as const;
 
 function buildCloudEscalationPrompt(payload: SanitizedPayload): string {
   return [

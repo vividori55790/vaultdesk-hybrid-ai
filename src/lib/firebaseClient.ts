@@ -73,11 +73,17 @@ function buildFirebaseOptionsFromEnv(): FirebaseOptions | null {
   return options;
 }
 
-const LEGACY_PLACEHOLDER_MODELS = new Set(['gemini-3.5-flash-lite']);
+const DEPRECATED_CLOUD_MODELS = new Set([
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-lite',
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-2.5-pro',
+]);
 
 export function normalizeCloudModelName(raw: string | undefined): string {
   const cleaned = normalizeEnvValue(raw);
-  if (!cleaned || LEGACY_PLACEHOLDER_MODELS.has(cleaned.toLowerCase())) {
+  if (!cleaned || DEPRECATED_CLOUD_MODELS.has(cleaned.toLowerCase())) {
     return DEFAULT_REMOTE_CONFIG.cloudModel;
   }
   return cleaned;
