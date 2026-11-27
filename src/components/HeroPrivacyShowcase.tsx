@@ -18,7 +18,7 @@ import {
  *   Center: 0 B PII Firewall + animated On-Device AI / LLM core
  *   Right: Generated Risk Audit Report
  */
-type StoryBeat = 0 | 1 | 2 | 3;
+type StoryBeat = 0 | 1 | 2 | 3 | 4;
 
 interface HeroScenario {
   readonly id: string;
@@ -146,25 +146,28 @@ export function HeroPrivacyShowcase(props: HeroPrivacyShowcaseProps): React.JSX.
     }
 
     setBeat(0);
-    const t1 = window.setTimeout(() => setBeat(1), 950);
-    const t2 = window.setTimeout(() => setBeat(2), 2050);
-    const t3 = window.setTimeout(() => setBeat(3), 3150);
+    const t1 = window.setTimeout(() => setBeat(1), 1050);
+    const t2 = window.setTimeout(() => setBeat(2), 2300);
+    const t3 = window.setTimeout(() => setBeat(3), 3500);
+    const tExit = window.setTimeout(() => setBeat(4), 5600);
     const tNext = window.setTimeout(() => {
       setScenarioIdx((prev) => (prev + 1) % SCENARIOS.length);
-    }, 5200);
+    }, 6150);
 
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       window.clearTimeout(t3);
+      window.clearTimeout(tExit);
       window.clearTimeout(tNext);
     };
   }, [scenarioIdx, isPaused]);
 
-  const isMasked = beat >= 1;
+  const isExiting = beat === 4;
+  const isMasked = beat >= 1 && !isExiting;
   const isScanning = beat === 1;
   const isAiRunning = beat === 2;
-  const isCrossingWall = beat >= 2;
+  const isCrossingWall = beat >= 2 && !isExiting;
   const isResolved = beat === 3;
 
   return (
@@ -229,12 +232,15 @@ export function HeroPrivacyShowcase(props: HeroPrivacyShowcaseProps): React.JSX.
 
       {/* Expansive Adaptive 3-Part Stage: [Stacked Raw + Shield Cards] -> [Animated AI/LLM Bridge] -> [Generated Report] */}
       <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-[1.15fr_auto_1.1fr] lg:gap-10">
-        {/* LEFT: 3D Layered Dossier Stack (Cycling Tilted Raw Doc Behind + Masked Shield Front) */}
-        <div className="relative mx-auto w-full max-w-[440px] pb-3.5 pt-1.5">
-          {/* BACK LAYER: Raw Private Document (Tilted diagonally, swaps smoothly each cycle) */}
+        {/* LEFT: 3D Layered Dossier Stack (Always mounted for silky cross-glide!) */}
+        <div
+          className={`relative mx-auto w-full max-w-[440px] pb-3.5 pt-1.5 transition-all duration-500 ease-editorial ${
+            isExiting ? 'translate-y-1.5 scale-[0.985] opacity-0' : 'translate-y-0 scale-100 opacity-100'
+          }`}
+        >
+          {/* BACK LAYER: Raw Private Document (Tilts diagonally as shield locks in front) */}
           <div
-            key={`back-${scenario.id}`}
-            className={`dossier-enter relative rounded-2xl border p-4 transition-all duration-500 ease-editorial sm:p-5 ${
+            className={`relative rounded-2xl border p-4 transition-all duration-700 ease-editorial sm:p-5 ${
               isMasked
                 ? '-translate-x-2 -translate-y-2 -rotate-3 border-[#FDA4AF]/80 bg-[#FFF5F5]/95 opacity-80 shadow-[0_8px_22px_rgba(159,18,57,0.09)]'
                 : 'rotate-0 border-[#D4CFC4] bg-[#FFFFFF] shadow-[0_14px_30px_rgba(20,22,27,0.09)]'
@@ -255,7 +261,7 @@ export function HeroPrivacyShowcase(props: HeroPrivacyShowcaseProps): React.JSX.
                 <div key={`raw-${row.key}`} className="flex items-center justify-between gap-2">
                   <span className="text-[11px] text-[#6B707D]">{row.key}</span>
                   <span
-                    className={`truncate rounded px-2 py-0.5 font-semibold ${
+                    className={`truncate rounded px-2 py-0.5 font-semibold transition-all duration-500 ${
                       row.kind === 'pii'
                         ? 'bg-[#FFE4E6] text-[#9F1239]'
                         : row.kind === 'semantic'
@@ -270,52 +276,54 @@ export function HeroPrivacyShowcase(props: HeroPrivacyShowcaseProps): React.JSX.
             </div>
           </div>
 
-          {/* FRONT LAYER: Masked & De-Specificity Shield Card (Locks physically on top of tilted raw card) */}
-          {isMasked && (
-            <div
-              key={`front-${scenario.id}`}
-              className="hero-card-stack-front absolute inset-0 overflow-hidden rounded-2xl border border-[#059669]/65 bg-[#FFFFFF] p-4 shadow-[0_22px_44px_rgba(20,22,27,0.15),0_2px_8px_rgba(5,150,105,0.12)] sm:p-5"
-            >
-              {isScanning && <div className="hero-scan-beam" aria-hidden="true" />}
+          {/* FRONT LAYER: Masked & De-Specificity Shield Card (Stays mounted & glides smoothly in/out!) */}
+          <div
+            aria-hidden={!isMasked}
+            className={`absolute inset-0 overflow-hidden rounded-2xl border border-[#059669]/65 bg-[#FFFFFF] p-4 shadow-[0_22px_44px_rgba(20,22,27,0.15),0_2px_8px_rgba(5,150,105,0.12)] transition-all duration-700 ease-editorial sm:p-5 ${
+              isMasked
+                ? 'translate-x-2 translate-y-2.5 rotate-0 scale-100 opacity-100'
+                : 'pointer-events-none translate-x-6 -translate-y-3 rotate-3 scale-[1.02] opacity-0'
+            }`}
+          >
+            {isScanning && <div key={`scan-${scenario.id}`} className="hero-scan-beam" aria-hidden="true" />}
 
-              <div className="flex items-center justify-between gap-2 pb-2.5">
-                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-[#065F46]">
-                  <ShieldCheck className="h-4 w-4 text-[#059669]" aria-hidden="true" />
-                  Shielded Layer
-                </span>
-                <span className="rounded-full bg-[#D1FAE5] px-2.5 py-0.5 text-[10px] font-bold text-[#065F46]">
-                  0 B PII
-                </span>
-              </div>
-
-              <div className="space-y-2 border-t border-[#ECE8DF] pt-3 font-mono text-xs">
-                {scenario.rows.map((row) => (
-                  <div key={`mask-${row.key}`} className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-[#6B707D]">{row.key}</span>
-                    {row.kind === 'pii' ? (
-                      <span className="ink-wipe rounded bg-[#18181B] px-2 py-0.5 font-semibold text-[#FFFFFF]">
-                        {row.masked}
-                      </span>
-                    ) : row.kind === 'semantic' ? (
-                      <span className="ink-wipe rounded border border-[#6366F1]/40 bg-[#EEF2FF] px-2 py-0.5 text-[11px] font-semibold text-[#3730A3]">
-                        {row.masked}
-                      </span>
-                    ) : (
-                      <span
-                        className={`truncate rounded px-2 py-0.5 font-sans text-xs font-semibold transition-colors duration-300 ${
-                          isResolved
-                            ? 'bg-[#FEF3C7] text-[#92400E]'
-                            : 'bg-[#F7F5F0] text-[#14161B]'
-                        }`}
-                      >
-                        {row.masked}
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
+            <div className="flex items-center justify-between gap-2 pb-2.5">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-[#065F46]">
+                <ShieldCheck className="h-4 w-4 text-[#059669]" aria-hidden="true" />
+                Shielded Layer
+              </span>
+              <span className="rounded-full bg-[#D1FAE5] px-2.5 py-0.5 text-[10px] font-bold text-[#065F46]">
+                0 B PII
+              </span>
             </div>
-          )}
+
+            <div className="space-y-2 border-t border-[#ECE8DF] pt-3 font-mono text-xs">
+              {scenario.rows.map((row) => (
+                <div key={`mask-${row.key}`} className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-[#6B707D]">{row.key}</span>
+                  {row.kind === 'pii' ? (
+                    <span className="rounded bg-[#18181B] px-2 py-0.5 font-semibold text-[#FFFFFF] transition-all duration-500">
+                      {row.masked}
+                    </span>
+                  ) : row.kind === 'semantic' ? (
+                    <span className="rounded border border-[#6366F1]/40 bg-[#EEF2FF] px-2 py-0.5 text-[11px] font-semibold text-[#3730A3] transition-all duration-500">
+                      {row.masked}
+                    </span>
+                  ) : (
+                    <span
+                      className={`truncate rounded px-2 py-0.5 font-sans text-xs font-semibold transition-colors duration-500 ${
+                        isResolved
+                          ? 'bg-[#FEF3C7] text-[#92400E]'
+                          : 'bg-[#F7F5F0] text-[#14161B]'
+                      }`}
+                    >
+                      {row.masked}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
 
         {/* CENTER: Animated AI / LLM Processing Bridge */}
@@ -366,14 +374,16 @@ export function HeroPrivacyShowcase(props: HeroPrivacyShowcaseProps): React.JSX.
           </div>
         </div>
 
-        {/* RIGHT: Elevated 3D Generated Audit Report Card */}
+        {/* RIGHT: Elevated 3D Generated Audit Report Card (Silky opacity & depth transition) */}
         <div
-          className={`mx-auto flex min-h-[214px] w-full max-w-[440px] flex-col justify-between rounded-2xl border p-5 transition-all duration-500 ease-editorial ${
-            isResolved
-              ? '-translate-y-0.5 border-[#0284C7] bg-[#FFFFFF] shadow-[0_20px_40px_rgba(2,132,199,0.14)]'
-              : isCrossingWall
-                ? 'border-[#BAE6FD] bg-[#F0F9FF]/85 shadow-sm'
-                : 'border-dashed border-[#D4CFC4] bg-[#FFFFFF]/70'
+          className={`mx-auto flex min-h-[214px] w-full max-w-[440px] flex-col justify-between rounded-2xl border p-5 transition-all duration-700 ease-editorial ${
+            isExiting
+              ? 'translate-y-1.5 scale-[0.985] border-[#E2DDD3] bg-[#FFFFFF]/60 opacity-0'
+              : isResolved
+                ? '-translate-y-0.5 border-[#0284C7] bg-[#FFFFFF] opacity-100 shadow-[0_20px_40px_rgba(2,132,199,0.14)]'
+                : isCrossingWall
+                  ? 'border-[#BAE6FD] bg-[#F0F9FF]/85 opacity-100 shadow-sm'
+                  : 'border-dashed border-[#D4CFC4] bg-[#FFFFFF]/70 opacity-90'
           }`}
         >
           <div className="flex items-center justify-between gap-2 border-b border-[#ECE8DF] pb-2.5">

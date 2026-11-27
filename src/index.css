@@ -129,11 +129,24 @@
 @keyframes card-stack-lock {
   0% {
     opacity: 0;
-    transform: translate3d(22px, -18px, 42px) rotateZ(4deg) scale(1.03);
+    transform: translate3d(20px, -14px, 36px) rotateZ(3deg) scale(1.02);
   }
   100% {
     opacity: 1;
     transform: translate3d(8px, 10px, 0) rotateZ(0deg) scale(1);
+  }
+}
+
+@keyframes headline-glide {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
   }
 }
 
@@ -206,7 +219,11 @@
   }
 
   .hero-card-stack-front {
-    animation: card-stack-lock 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: card-stack-lock 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .headline-glide {
+    animation: headline-glide 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 }
 

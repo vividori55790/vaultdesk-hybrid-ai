@@ -882,7 +882,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
                     Send Your{' '}
                     <span
                       key={heroDomain}
-                      className="dossier-enter inline-block border-b-2 border-[#059669]/45 pb-0.5 italic text-[#047857]"
+                      className="headline-glide inline-block border-b-2 border-[#059669]/45 pb-0.5 italic text-[#047857]"
                     >
                       {heroDomain}
                     </span>{' '}

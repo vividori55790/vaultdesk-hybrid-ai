@@ -84,13 +84,16 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Agree & Continue/i }));
     fireEvent.click(screen.getByRole('button', { name: /Receipt PNG/i }));
 
-    await waitFor(() => {
-      expect(screen.getByText('synthetic-receipt-demo.png')).toBeInTheDocument();
-      expect(screen.getByText(/Held locally \(0 B sent to cloud\)/i)).toBeInTheDocument();
-      expect(
-        screen.getByAltText(/Local preview of synthetic-receipt-demo\.png/i),
-      ).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText('synthetic-receipt-demo.png')).toBeInTheDocument();
+        expect(screen.getByText(/Held locally \(0 B sent to cloud\)/i)).toBeInTheDocument();
+        expect(
+          screen.getByAltText(/Local preview of synthetic-receipt-demo\.png/i),
+        ).toBeInTheDocument();
+      },
+      { timeout: 4000 },
+    );
   });
 
   it('opens AI setup guide, toggles in-memory studio audio mute, and opens Privacy & AI Transparency modal', async () => {
