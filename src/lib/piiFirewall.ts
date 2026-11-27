@@ -11,6 +11,7 @@ export type PiiCategory =
   | 'KR_RRN'
   | 'CARD'
   | 'IBAN'
+  | 'SECRET'
   | 'PERSON'
   | 'ORG'
   | 'PROJECT'
@@ -273,6 +274,36 @@ function detectAllCandidates(
     );
   }
 
+  // 1b. High-Risk Technical Secrets & Credentials (Higher priority than EMAIL so DB URIs are never half-masked!)
+  candidates.push(
+    ...collectRegexMatches(
+      text,
+      /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|mssql):\/\/[^\s"'<>]+/gi,
+      'SECRET',
+      96,
+      'auto',
+    ),
+  );
+  candidates.push(
+    ...collectRegexMatches(
+      text,
+      /\b(?:AKIA|ASIA|AIDA|AROA)[0-9A-Z]{16}\b/g,
+      'SECRET',
+      96,
+      'auto',
+    ),
+  );
+  candidates.push(
+    ...collectRegexMatches(
+      text,
+      /(?:Temporary\s+SSO\s+Password|Password|Passcode|Secret\s+Access\s+Key|Secret\s+Key|API\s+Key|Access\s+Token|Private\s+Key|CVV|CVC)[^\S\r\n]*[:=][^\S\r\n]*(\S{3,96})/gi,
+      'SECRET',
+      95,
+      'auto',
+      1,
+    ),
+  );
+
   // 2. Emails
   candidates.push(
     ...collectRegexMatches(
@@ -294,6 +325,37 @@ function detectAllCandidates(
     ...collectRegexMatches(text, /\b\d{3}-\d{2}-\d{4}\b/g, 'SSN', 86, 'auto'),
   );
 
+  // 4b. Government IDs, Tax IDs, SWIFT/BIC, Static IPv4 & Date of Birth
+  candidates.push(
+    ...collectRegexMatches(
+      text,
+      /(?:Passport(?:\s+Number|\s+No\.?)?|Driver[’']?s\s+License(?:\s+No\.?)?|Tax\s+Identification\s+Number(?:\s*\(TIN\))?|TIN|EIN|SWIFT(?:\s*\/\s*BIC)?(?:\s+Code)?)[^\S\r\n]*[:#][^\S\r\n]*((?=[A-Z0-9-]*\d)[A-Z0-9-]{6,24})/gi,
+      'ID',
+      85,
+      'auto',
+      1,
+    ),
+  );
+  candidates.push(
+    ...collectRegexMatches(
+      text,
+      /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g,
+      'ID',
+      85,
+      'auto',
+    ),
+  );
+  candidates.push(
+    ...collectRegexMatches(
+      text,
+      /(?:Date\s+of\s+Birth|DOB|생년월일)[^\S\r\n]*[:：][^\S\r\n]*([A-Za-z]+\s+\d{1,2},?\s+\d{4}|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})/gi,
+      'ID',
+      83,
+      'auto',
+      1,
+    ),
+  );
+
   // 5. Payment Card Numbers (13-19 digits, Luhn validated)
   candidates.push(
     ...collectRegexMatches(
@@ -310,7 +372,7 @@ function detectAllCandidates(
     ),
   );
 
-  // 6. IBAN & Formatted Account Numbers
+  // 6. IBAN & Formatted Account / Routing Numbers (MUST contain a digit after explicit separator so words like "Number" never match!)
   candidates.push(
     ...collectRegexMatches(
       text,
@@ -323,30 +385,21 @@ function detectAllCandidates(
   candidates.push(
     ...collectRegexMatches(
       text,
-      /(?:Account[ \t]*(?:#|No\.?|Number)?|Acct[ \t]*(?:#|No\.?)?|Routing[ \t]*(?:#|No\.?)?|계좌번호)[^\S\r\n]*[:#-]?[^\S\r\n]*([A-Z0-9-]{6,24})/gi,
+      /(?:Account[ \t]*(?:#|No\.?|Number)?|Acct[ \t]*(?:#|No\.?)?|Routing[ \t]*(?:#|No\.?|Number)?(?:\s*\([A-Z]{2,5}\))?|계좌번호)[^\S\r\n]*[:#][^\S\r\n]*((?=[A-Z0-9-]*\d)[A-Z0-9-]{6,24})/gi,
       'IBAN',
       80,
       'auto',
       1,
     ),
   );
-  candidates.push(
-    ...collectRegexMatches(
-      text,
-      /\b\d{3,4}-\d{2,6}-\d{4,6}\b/g,
-      'IBAN',
-      76,
-      'auto',
-    ),
-  );
 
-  // 7. International / US / Korean Phone Numbers
+  // 7. International / US / Korean Phone Numbers (Higher priority than generic dashed-account numbers!)
   candidates.push(
     ...collectRegexMatches(
       text,
       /(?:\+\d{1,3}[ \t.-]?)?(?:\(\d{2,4}\)|\b01[016789]|\b\d{3})[ \t.-]\d{3,4}[ \t.-]\d{4}\b/g,
       'PHONE',
-      74,
+      78,
       'auto',
     ),
   );
@@ -355,7 +408,18 @@ function detectAllCandidates(
       text,
       /\+\d{1,3}[ \t.-]\d{1,4}[ \t.-]\d{3,4}[ \t.-]\d{3,4}\b/g,
       'PHONE',
-      74,
+      78,
+      'auto',
+    ),
+  );
+
+  // Generic 3-segment bank account numbers (lower priority than PHONE so "+1 415-555-0192" stays PHONE)
+  candidates.push(
+    ...collectRegexMatches(
+      text,
+      /\b\d{3,4}-\d{2,6}-\d{4,6}\b/g,
+      'IBAN',
+      72,
       'auto',
     ),
   );
@@ -364,7 +428,7 @@ function detectAllCandidates(
   candidates.push(
     ...collectRegexMatches(
       text,
-      /(?:Client|Contractor|Vendor|Patient|Employee|Cardholder|Account Holder|Prepared for|Signed by|Contact|Name)[^\S\r\n]*:[^\S\r\n]*([A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+){1,2})/g,
+      /(?:Client|Contractor|Vendor|Patient|Employee|Cardholder|Account Holder|Prepared for|Signed by|Authorized Signatory|Signatory|Primary Care Physician|Emergency Contact|Full Legal Name|Contact|Name)[^\S\r\n]*:[^\S\r\n]*([A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+){1,2})/g,
       'PERSON',
       70,
       'auto',
@@ -430,6 +494,7 @@ function emptyCategoryCounts(): Record<PiiCategory, number> {
     KR_RRN: 0,
     CARD: 0,
     IBAN: 0,
+    SECRET: 0,
     PERSON: 0,
     ORG: 0,
     PROJECT: 0,

@@ -116,4 +116,45 @@ describe('piiFirewall', () => {
       'Review wired of $47,382.50 on 2026-03-14 after terminated.',
     );
   });
+
+  it('redacts executive dossier secrets, gov IDs, routing ABA, DOB, IPs & signatories with 0 B leaked', () => {
+    const dossier = [
+      'Date of Birth: April 14, 1982',
+      'Passport Number: US-592847103',
+      'Driver’s License: CA-D8492017',
+      'Routing Number (ABA): 121000358',
+      'SWIFT / BIC Code: FMNBUS33XXX',
+      'CVV: 8421',
+      'Tax Identification Number (TIN): 94-3829104',
+      'Primary Care Physician: Dr. Elena Shaw (+1 415-555-0192)',
+      'Temporary SSO Password: Tr0ub4dor&3!Apex2026#',
+      'VPN Static IP Whitelist: 198.51.100.42',
+      'AWS Production Root Access Key ID: AKIAIOSFODNN7EXAMPLE',
+      'AWS Secret Access Key: wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+      'Database Connection String: postgresql://admin_prod:P@ssw0rd!2026@db.example.com:5432/core_ledger',
+      'Authorized Signatory: Marcus Vance, Chief Compliance Officer',
+    ].join('\n');
+
+    const session = buildFirewallSession(dossier);
+    const out = session.sanitizedPayload.sanitizedText;
+
+    expect(session.leakedActiveCount).toBe(0);
+    expect(session.rawPiiSentBytes).toBe(0);
+    expect(out).toContain('Routing Number (ABA): [IBAN_1]');
+    expect(out).not.toContain('121000358');
+    expect(out).not.toContain('April 14, 1982');
+    expect(out).not.toContain('US-592847103');
+    expect(out).not.toContain('CA-D8492017');
+    expect(out).not.toContain('FMNBUS33XXX');
+    expect(out).not.toContain('8421');
+    expect(out).not.toContain('94-3829104');
+    expect(out).not.toContain('415-555-0192');
+    expect(out).not.toContain('Tr0ub4dor&3!Apex2026#');
+    expect(out).not.toContain('198.51.100.42');
+    expect(out).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(out).not.toContain('wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY');
+    expect(out).not.toContain('P@ssw0rd!2026');
+    expect(out).not.toContain('Marcus Vance');
+    expect(out).toContain('[PHONE_1]');
+  });
 });

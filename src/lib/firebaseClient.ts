@@ -31,22 +31,26 @@ export interface FirebaseRuntime {
   readonly statusMessage: string;
 }
 
-function readEnvString(key: string): string | undefined {
-  const raw: unknown = Reflect.get(import.meta.env, key);
-  if (typeof raw === 'string' && raw.trim().length > 0) {
-    return raw.trim();
+function normalizeEnvValue(raw: unknown): string | undefined {
+  if (typeof raw === 'string') {
+    const cleaned = raw.trim().replace(/^["']|["'],?$/g, '').trim();
+    if (cleaned.length > 0) {
+      return cleaned;
+    }
   }
   return undefined;
 }
 
 function buildFirebaseOptionsFromEnv(): FirebaseOptions | null {
+  // Static Vite property access ensures dead-code elimination of unrelated env keys in prod builds
+  // and guarantees Vite inlines Firebase public web config in both `vite dev` and `vite build`.
   const candidate = {
-    apiKey: readEnvString('VITE_FIREBASE_API_KEY') ?? '',
-    authDomain: readEnvString('VITE_FIREBASE_AUTH_DOMAIN') ?? '',
-    projectId: readEnvString('VITE_FIREBASE_PROJECT_ID') ?? '',
-    storageBucket: readEnvString('VITE_FIREBASE_STORAGE_BUCKET'),
-    messagingSenderId: readEnvString('VITE_FIREBASE_MESSAGING_SENDER_ID'),
-    appId: readEnvString('VITE_FIREBASE_APP_ID') ?? '',
+    apiKey: normalizeEnvValue(import.meta.env.VITE_FIREBASE_API_KEY) ?? '',
+    authDomain: normalizeEnvValue(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN) ?? '',
+    projectId: normalizeEnvValue(import.meta.env.VITE_FIREBASE_PROJECT_ID) ?? '',
+    storageBucket: normalizeEnvValue(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET),
+    messagingSenderId: normalizeEnvValue(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID),
+    appId: normalizeEnvValue(import.meta.env.VITE_FIREBASE_APP_ID) ?? '',
   };
 
   const parsed = FirebaseConfigSchema.safeParse(candidate);
@@ -70,7 +74,7 @@ function buildFirebaseOptionsFromEnv(): FirebaseOptions | null {
 }
 
 function getDefaultModelFromEnv(): string {
-  return readEnvString('VITE_FIREBASE_CLOUD_MODEL') ?? DEFAULT_REMOTE_CONFIG.cloudModel;
+  return normalizeEnvValue(import.meta.env.VITE_FIREBASE_CLOUD_MODEL) ?? DEFAULT_REMOTE_CONFIG.cloudModel;
 }
 
 function initAppCheckSafely(app: FirebaseApp): {
@@ -79,8 +83,8 @@ function initAppCheckSafely(app: FirebaseApp): {
   readonly note: string;
 } {
   const envCheck = AppCheckEnvSchema.safeParse({
-    provider: readEnvString('VITE_FIREBASE_APPCHECK_PROVIDER') ?? 'debug',
-    recaptchaSiteKey: readEnvString('VITE_FIREBASE_RECAPTCHA_SITE_KEY'),
+    provider: normalizeEnvValue(import.meta.env.VITE_FIREBASE_APPCHECK_PROVIDER) ?? 'debug',
+    recaptchaSiteKey: normalizeEnvValue(import.meta.env.VITE_FIREBASE_RECAPTCHA_SITE_KEY),
   });
 
   const config = envCheck.success
@@ -91,9 +95,9 @@ function initAppCheckSafely(app: FirebaseApp): {
   let note = 'App Check pending configuration.';
 
   // COMPLIANCE HARD GATE: Debug token is strictly confined to local dev (`import.meta.env.DEV`).
-  // Vite tree-shakes this entire branch (including env lookup) out of production bundles.
+  // Static `import.meta.env.DEV` + static key access guarantees Rollup tree-shakes this entire block out of dist/.
   if (import.meta.env.DEV) {
-    const devDebugToken = readEnvString('VITE_FIREBASE_APPCHECK_DEBUG_TOKEN');
+    const devDebugToken = normalizeEnvValue(import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN);
     if (config.provider === 'debug' || devDebugToken !== undefined) {
       const debugValue =
         devDebugToken === undefined || devDebugToken.toLowerCase() === 'true'

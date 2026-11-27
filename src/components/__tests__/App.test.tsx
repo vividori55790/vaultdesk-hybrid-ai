@@ -7,7 +7,7 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
     render(<App />);
 
     expect(
-      await screen.findByText(/Firebase App Check|App Check: Needs \.env/i),
+      await screen.findByText(/App Check:/i),
     ).toBeInTheDocument();
     expect(screen.getByText(/Uses Chrome Gemini Nano \(On-Device\)/i)).toBeInTheDocument();
     expect(screen.getByText(/NOT legal, medical, or financial advice/i)).toBeInTheDocument();
@@ -78,7 +78,7 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
 
   it('loads synthetic Receipt PNG from quick-start and passes local magic-byte validation', async () => {
     render(<App />);
-    await screen.findByText(/App Check: Needs \.env/i);
+    await screen.findByText(/App Check:/i);
 
     fireEvent.click(screen.getByRole('button', { name: /Start Analyzing a Document/i }));
     fireEvent.click(screen.getByRole('button', { name: /Agree & Continue/i }));
@@ -98,7 +98,7 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
 
   it('opens AI setup guide, toggles in-memory studio audio mute, and opens Privacy & AI Transparency modal', async () => {
     render(<App />);
-    await screen.findByText(/App Check: Needs \.env/i);
+    await screen.findByText(/App Check:/i);
 
     const soundBtn = screen.getByRole('button', { name: /Sound On/i });
     expect(soundBtn).toHaveAttribute('aria-pressed', 'false');
