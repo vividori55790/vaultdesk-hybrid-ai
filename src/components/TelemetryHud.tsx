@@ -113,15 +113,15 @@ const CHROME_FLAG_SHORTCUTS: ReadonlyArray<{
     url: 'chrome://flags/#prompt-api-for-gemini-nano-multimodal-input',
   },
   {
-    id: 'perf-bypass',
-    label: 'On-Device Model Optimization',
-    setting: 'Enabled BypassPerfRequirement',
-    url: 'chrome://flags/#optimization-guide-on-device-model',
+    id: 'components',
+    label: 'Optimization Guide Component',
+    setting: 'Click "Check for update"',
+    url: 'chrome://components',
   },
   {
     id: 'internals',
-    label: 'Model Download Status',
-    setting: 'Inspect (~22 GB free)',
+    label: 'On-Device Internals',
+    setting: 'Check Model Status / Broker',
     url: 'chrome://on-device-internals',
   },
 ];
