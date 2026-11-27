@@ -92,25 +92,6 @@
   }
 }
 
-@keyframes boundary-packet-flow {
-  0% {
-    opacity: 0;
-    transform: translateX(-18px) scale(0.92);
-  }
-  20% {
-    opacity: 1;
-    transform: translateX(0) scale(1);
-  }
-  80% {
-    opacity: 1;
-    transform: translateX(32px) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(48px) scale(0.92);
-  }
-}
-
 @keyframes boundary-seal-pulse {
   0%,
   100% {
@@ -216,10 +197,6 @@
       color 180ms cubic-bezier(0.22, 1, 0.36, 1),
       border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
       transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .boundary-packet {
-    animation: boundary-packet-flow 1.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
   }
 
   .boundary-seal-pulse {

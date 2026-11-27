@@ -584,19 +584,12 @@ function VaultDeskWorkbench(): React.JSX.Element {
     abortRef.current = controller;
 
     setActiveError(null);
+    setLiveStreamText('');
+    setLivePhase('probing');
+    setLivePhaseDetail('Verifying sanitized payload (0 B known PII · 0 B image) & Firebase App Check…');
     setIsRunningCloudEscalation(true);
-    setTraceSteps([
-      {
-        label: '1. Human Gate & Branded SanitizedPayload',
-        detail: `Verified 0 B raw PII / 0 B image before cloud call (${firewallSession.sanitizedPayload.redactionCount} masked).`,
-        status: 'done',
-      },
-      {
-        label: '2. Firebase AI Logic + App Check',
-        detail: `Calling ${runtime.remoteValues.cloudModel} (PREFER_IN_CLOUD)…`,
-        status: 'active',
-      },
-    ]);
+    setActiveStep('audit');
+    setTraceSteps([]);
 
     void (async () => {
       const result = await runCloudEscalation({
@@ -604,14 +597,24 @@ function VaultDeskWorkbench(): React.JSX.Element {
         sanitizedPayload: firewallSession.sanitizedPayload,
         remoteConfig: runtime.remoteValues,
         signal: controller.signal,
+        onProgress: (ev) => {
+          if (controller.signal.aborted) return;
+          setLivePhase(ev.phase);
+          setLivePhaseDetail(ev.detail);
+          if (ev.streamedText !== undefined) {
+            setLiveStreamText(ev.streamedText);
+          }
+        },
       });
 
       if (controller.signal.aborted) {
         setIsRunningCloudEscalation(false);
+        setLivePhase(null);
         return;
       }
 
       setIsRunningCloudEscalation(false);
+      setLivePhase(null);
       if (result.ok) {
         playVelvetChime();
         setCloudAudit(result.data);

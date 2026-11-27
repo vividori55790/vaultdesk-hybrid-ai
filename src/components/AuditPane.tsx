@@ -66,11 +66,20 @@ const GPU_STAGES: ReadonlyArray<{
   { id: 'verify', title: 'Verify Output', sub: 'Schema & 0 B PII' },
 ];
 
-function getActiveGpuStageIndex(
+const CLOUD_STAGES: ReadonlyArray<{
+  readonly id: 'load' | 'prefill' | 'generate' | 'verify';
+  readonly title: string;
+  readonly sub: string;
+}> = [
+  { id: 'load', title: 'Verify App Check', sub: 'Firebase Attestation' },
+  { id: 'prefill', title: 'Send Masked Text', sub: '0 B PII · 0 B Image' },
+  { id: 'generate', title: 'Cloud Gemini Audit', sub: 'Live Cloud Stream' },
+  { id: 'verify', title: 'Validate & Restore', sub: 'Zod Schema & Vault' },
+];
+
+function getActiveStageIndex(
   phase: OnDeviceProgressEvent['phase'] | null | undefined,
-  isCloud: boolean,
 ): number {
-  if (isCloud) return 2;
   switch (phase) {
     case 'probing':
     case 'loading_gpu':
@@ -146,7 +155,8 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
   const [traceExpanded, setTraceExpanded] = useState(false);
   const hasAnyOutput = props.localTriage !== null || props.cloudAudit !== null;
   const isRunning = props.isRunningLocalTriage || props.isRunningCloudEscalation;
-  const activeStageIdx = getActiveGpuStageIndex(props.livePhase, props.isRunningCloudEscalation);
+  const activeStageIdx = getActiveStageIndex(props.livePhase);
+  const pipelineStages = props.isRunningCloudEscalation ? CLOUD_STAGES : GPU_STAGES;
 
   return (
     <section
@@ -265,7 +275,7 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
 
             {/* Animated 4-Node Visual Pipeline */}
             <div className="relative grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {GPU_STAGES.map((stage, idx) => {
+              {pipelineStages.map((stage, idx) => {
                 const isDone = idx < activeStageIdx;
                 const isActive = idx === activeStageIdx;
                 return (
@@ -319,12 +329,22 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
 
             {props.liveStreamText && props.liveStreamText.trim().length > 0 && (
               <div className="rounded-xl border border-[#BAE6FD] bg-[#FFFFFF] p-3">
-                <p className="mb-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[#059669]">
-                  ● Live On-Device GPU Output Stream ({props.liveStreamText.length} chars)
+                <p
+                  className={`mb-1 font-mono text-[10px] font-bold uppercase tracking-wider ${
+                    props.isRunningCloudEscalation ? 'text-[#0369A1]' : 'text-[#059669]'
+                  }`}
+                >
+                  {props.isRunningCloudEscalation
+                    ? `● Live Cloud Gemini Output Stream (${props.liveStreamText.length} chars)`
+                    : `● Live On-Device GPU Output Stream (${props.liveStreamText.length} chars)`}
                 </p>
                 <pre className="max-h-44 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-[#14161B]">
                   {props.liveStreamText}
-                  <span className="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-[#059669]" />
+                  <span
+                    className={`ml-0.5 inline-block h-3 w-1.5 animate-pulse ${
+                      props.isRunningCloudEscalation ? 'bg-[#0369A1]' : 'bg-[#059669]'
+                    }`}
+                  />
                 </pre>
               </div>
             )}

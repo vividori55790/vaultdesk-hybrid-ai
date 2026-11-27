@@ -7,9 +7,10 @@ import {
   type InlineDataPart,
   type Part,
 } from 'firebase/ai';
+import { getToken as getAppCheckToken } from 'firebase/app-check';
 import { runDeterministicTriage } from './deterministicTriage';
 import { err, makeError, ok, runWithTimeout, sanitizeErrorText, type AppError, type Result } from './errors';
-import { type FirebaseRuntime } from './firebaseClient';
+import { normalizeCloudModelName, type FirebaseRuntime } from './firebaseClient';
 import { type FirewallSession, type SanitizedPayload } from './piiFirewall';
 import {
   CloudRiskAuditSchema,
@@ -1382,7 +1383,10 @@ export interface RunCloudEscalationParams {
   readonly sanitizedPayload: SanitizedPayload; // Compile-time branded type! Raw PII strings rejected by tsc.
   readonly remoteConfig: RemoteConfigValues;
   readonly signal?: AbortSignal;
+  readonly onProgress?: (event: OnDeviceProgressEvent) => void;
 }
+
+const CLOUD_MODEL_FALLBACKS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'] as const;
 
 function buildCloudEscalationPrompt(payload: SanitizedPayload): string {
   return [
@@ -1394,6 +1398,16 @@ function buildCloudEscalationPrompt(payload: SanitizedPayload): string {
     '--- SANITIZED PAYLOAD (0 B RAW PII / 0 B IMAGE) ---',
     payload.sanitizedText,
   ].join('\n\n');
+}
+
+function isModelNotFoundError(error: AppError): boolean {
+  const lower = error.message.toLowerCase();
+  return (
+    lower.includes('404') ||
+    lower.includes('not found') ||
+    lower.includes('is not supported for') ||
+    lower.includes('model_not_found')
+  );
 }
 
 /**
@@ -1438,45 +1452,163 @@ export async function runCloudEscalation(
   }
 
   const startedAt = performance.now();
-  const model = getGenerativeModel(params.runtime.ai, {
-    mode: InferenceMode.PREFER_IN_CLOUD,
-    inCloudParams: {
-      model: params.remoteConfig.cloudModel,
-      generationConfig: {
-        responseMimeType: 'application/json',
-        responseSchema: CLOUD_RISK_AUDIT_FIREBASE_SCHEMA,
-        temperature: 0.2,
-      },
-    },
+  params.onProgress?.({
+    phase: 'probing',
+    detail: 'Verifying sanitized payload (0 B known PII · 0 B image) & Firebase App Check…',
   });
+
+  // Preflight Firebase App Check with a tight 12s bound so reCAPTCHA Enterprise domain mismatches
+  // or blocked scripts on localhost/127.0.0.1 fail fast with an actionable diagnosis instead of hanging 2 minutes.
+  if (params.runtime.appCheck !== null) {
+    const appCheckInstance = params.runtime.appCheck;
+    params.onProgress?.({
+      phase: 'loading_gpu',
+      detail: 'Requesting Firebase App Check attestation token…',
+    });
+    const tokenPreflight = await runWithTimeout(
+      async () => getAppCheckToken(appCheckInstance, false),
+      12_000,
+      params.signal,
+    );
+    if (!tokenPreflight.ok) {
+      if (params.signal?.aborted) {
+        return err(tokenPreflight.error);
+      }
+      const host =
+        typeof window !== 'undefined' && window.location?.host ? window.location.host : 'localhost';
+      return err(
+        makeError(
+          'APP_CHECK_FAILED',
+          `Firebase App Check attestation stalled or failed on ${host}: ${tokenPreflight.error.message}`,
+          'For local testing, open the dev server (port 5174) with your registered Firebase App Check Debug Token, OR add this host to your reCAPTCHA Enterprise allowed domains and disable adblockers blocking google.com/recaptcha/enterprise.js.',
+          true,
+        ),
+      );
+    }
+  }
+
+  const primaryModel = normalizeCloudModelName(params.remoteConfig.cloudModel);
+  const candidateModels = [
+    primaryModel,
+    ...CLOUD_MODEL_FALLBACKS.filter((fallback) => fallback !== primaryModel),
+  ];
 
   const prompt = buildCloudEscalationPrompt(params.sanitizedPayload);
-  const aiCall = await runWithTimeout(
-    (sig) => model.generateContent(prompt, { signal: sig }),
-    params.remoteConfig.cloudTimeoutMs,
-    params.signal,
-  );
+  const payloadBytes = new TextEncoder().encode(params.sanitizedPayload.sanitizedText).length;
+  let lastError: AppError | null = null;
 
-  if (!aiCall.ok) {
-    return err(aiCall.error);
-  }
+  for (let idx = 0; idx < candidateModels.length; idx += 1) {
+    const candidateModel = candidateModels[idx] ?? primaryModel;
+    params.onProgress?.({
+      phase: 'prefill',
+      detail: `Sending ${(payloadBytes / 1024).toFixed(1)} KB masked text (0 B known PII) to Cloud Gemini (${candidateModel})…`,
+    });
 
-  const parsed = parseModelJsonWithSchema(aiCall.data.response.text(), CloudRiskAuditSchema);
-  if (!parsed.ok) {
-    return err(parsed.error);
-  }
+    const model = getGenerativeModel(params.runtime.ai, {
+      mode: InferenceMode.PREFER_IN_CLOUD,
+      inCloudParams: {
+        model: candidateModel,
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: CLOUD_RISK_AUDIT_FIREBASE_SCHEMA,
+          temperature: 0.2,
+        },
+      },
+    });
 
-  const source = mapSdkInferenceSource(aiCall.data.response.inferenceSource);
-  return ok({
-    audit: {
-      ...parsed.data,
+    const aiCall = await runWithTimeout(
+      async (sig) => {
+        if (typeof model.generateContentStream === 'function') {
+          const streamResult = await model.generateContentStream(prompt, {
+            signal: sig,
+            timeout: params.remoteConfig.cloudTimeoutMs,
+          });
+          let streamed = '';
+          for await (const chunk of streamResult.stream) {
+            if (sig.aborted) break;
+            const piece = typeof chunk.text === 'function' ? chunk.text() : '';
+            if (piece.length > 0) {
+              streamed += piece;
+              params.onProgress?.({
+                phase: 'generating',
+                detail: `Streaming structured risk audit from ${candidateModel} (${streamed.length} chars)…`,
+                streamedText: streamed,
+              });
+            }
+          }
+          const finalResponse = await streamResult.response;
+          const finalText = finalResponse.text() || streamed;
+          return {
+            text: finalText,
+            inferenceSource: finalResponse.inferenceSource,
+          };
+        }
+
+        params.onProgress?.({
+          phase: 'generating',
+          detail: `Running Cloud Deep Audit on ${candidateModel}…`,
+        });
+        const res = await model.generateContent(prompt, {
+          signal: sig,
+          timeout: params.remoteConfig.cloudTimeoutMs,
+        });
+        return {
+          text: res.response.text(),
+          inferenceSource: res.response.inferenceSource,
+        };
+      },
+      params.remoteConfig.cloudTimeoutMs,
+      params.signal,
+    );
+
+    if (!aiCall.ok) {
+      lastError = aiCall.error;
+      if (params.signal?.aborted) {
+        return err(aiCall.error);
+      }
+      if (isModelNotFoundError(aiCall.error) && idx + 1 < candidateModels.length) {
+        const nextModel = candidateModels[idx + 1];
+        params.onProgress?.({
+          phase: 'prefill',
+          detail: `Model ${candidateModel} unavailable; retrying with ${nextModel}…`,
+        });
+        continue;
+      }
+      return err(aiCall.error);
+    }
+
+    params.onProgress?.({
+      phase: 'validating',
+      detail: 'Validating Cloud JSON against Zod schema & preparing local vault rehydration…',
+    });
+
+    const parsed = parseModelJsonWithSchema(aiCall.data.text, CloudRiskAuditSchema);
+    if (!parsed.ok) {
+      return err(parsed.error);
+    }
+
+    const source = mapSdkInferenceSource(aiCall.data.inferenceSource);
+    return ok({
+      audit: {
+        ...parsed.data,
+        disclaimer: NON_ADVICE_DISCLAIMER,
+      },
+      inferenceSource: source === 'local_deterministic_only' ? 'in_cloud' : source,
+      modelName: candidateModel,
+      latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
+      aiGenerated: true,
+      generatedAtIso: new Date().toISOString(),
       disclaimer: NON_ADVICE_DISCLAIMER,
-    },
-    inferenceSource: source === 'local_deterministic_only' ? 'in_cloud' : source,
-    modelName: params.remoteConfig.cloudModel,
-    latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
-    aiGenerated: true,
-    generatedAtIso: new Date().toISOString(),
-    disclaimer: NON_ADVICE_DISCLAIMER,
-  });
+    });
+  }
+
+  return err(
+    lastError ??
+      makeError(
+        'UNEXPECTED_ERROR',
+        'Cloud Gemini escalation did not complete.',
+        'Check your Firebase AI Logic setup and retry.',
+        true,
+      ),
+  );
 }

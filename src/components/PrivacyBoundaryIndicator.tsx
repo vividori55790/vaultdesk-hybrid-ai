@@ -68,18 +68,10 @@ export function PrivacyBoundaryIndicator(
               <ShieldOff className="h-4 w-4 text-[#BE123C]" aria-hidden="true" />
             )}
           </div>
-          {props.isRunningCloudEscalation && (
-            <span
-              aria-hidden="true"
-              className="boundary-packet pointer-events-none absolute -right-2 top-2 rounded bg-[#18181B] px-1 py-0.5 font-mono text-[8px] font-semibold text-[#FAF8F5] shadow-sm"
-            >
-              [TOK]
-            </span>
-          )}
           <span className="mt-1 flex items-center gap-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#4B505C]">
             {props.isRunningCloudEscalation ? (
               <>
-                <span>Tokens</span>
+                <span className="text-[#0369A1]">Cloud Audit</span>
                 <ArrowRight className="h-2.5 w-2.5 text-[#0369A1]" aria-hidden="true" />
               </>
             ) : props.isRunningLocalTriage ? (

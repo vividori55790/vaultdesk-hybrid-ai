@@ -73,8 +73,18 @@ function buildFirebaseOptionsFromEnv(): FirebaseOptions | null {
   return options;
 }
 
+const LEGACY_PLACEHOLDER_MODELS = new Set(['gemini-3.5-flash-lite']);
+
+export function normalizeCloudModelName(raw: string | undefined): string {
+  const cleaned = normalizeEnvValue(raw);
+  if (!cleaned || LEGACY_PLACEHOLDER_MODELS.has(cleaned.toLowerCase())) {
+    return DEFAULT_REMOTE_CONFIG.cloudModel;
+  }
+  return cleaned;
+}
+
 function getDefaultModelFromEnv(): string {
-  return normalizeEnvValue(import.meta.env.VITE_FIREBASE_CLOUD_MODEL) ?? DEFAULT_REMOTE_CONFIG.cloudModel;
+  return normalizeCloudModelName(import.meta.env.VITE_FIREBASE_CLOUD_MODEL);
 }
 
 function initAppCheckSafely(app: FirebaseApp): {
@@ -217,7 +227,7 @@ export async function initializeFirebaseRuntime(): Promise<Result<FirebaseRuntim
       }
 
       const parsedRemote = RemoteConfigValuesSchema.safeParse({
-        cloudModel: getValue(remoteConfig, 'cloud_model').asString() || defaultValues.cloudModel,
+        cloudModel: normalizeCloudModelName(getValue(remoteConfig, 'cloud_model').asString() || defaultValues.cloudModel),
         onDeviceTokenLimit:
           getValue(remoteConfig, 'on_device_token_limit').asNumber() || defaultValues.onDeviceTokenLimit,
         onDeviceTimeoutMs:
