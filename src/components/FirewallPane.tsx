@@ -911,25 +911,6 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
             type="button"
-            disabled={props.isRunningLocalTriage}
-            onClick={props.onRunLocalTriage}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#047857] px-4 text-xs font-semibold text-[#FFFFFF] shadow-sm transition-colors duration-200 ease-editorial hover:bg-[#065F46] disabled:cursor-not-allowed disabled:opacity-55"
-          >
-            {props.isRunningLocalTriage ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                <span>Scanning Locally…</span>
-              </>
-            ) : (
-              <>
-                <Cpu className="h-4 w-4" aria-hidden="true" />
-                <span>Run Local Redact &amp; Triage</span>
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
             disabled={!canEscalate}
             onClick={props.onRunCloudEscalation}
             className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#0369A1] px-4 text-xs font-semibold text-[#FFFFFF] shadow-sm transition-colors duration-200 ease-editorial hover:bg-[#075985] disabled:cursor-not-allowed disabled:bg-[#E5E0D6] disabled:text-[#5A5F6D]"
@@ -947,7 +928,26 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
             ) : (
               <>
                 <Cloud className="h-4 w-4" aria-hidden="true" />
-                <span>Approve &amp; Run Cloud Deep Audit</span>
+                <span>Approve Masked Text &amp; Run Cloud Deep Audit</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            disabled={props.isRunningLocalTriage}
+            onClick={props.onRunLocalTriage}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[#047857]/40 bg-[#ECFDF5] px-4 text-xs font-semibold text-[#065F46] transition-colors duration-200 ease-editorial hover:bg-[#D1FAE5] disabled:cursor-not-allowed disabled:opacity-55"
+          >
+            {props.isRunningLocalTriage ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <span>Scanning Locally…</span>
+              </>
+            ) : (
+              <>
+                <Cpu className="h-4 w-4" aria-hidden="true" />
+                <span>Run Local Redact &amp; Triage (Masked)</span>
               </>
             )}
           </button>

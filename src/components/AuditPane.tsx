@@ -456,6 +456,24 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
             <p className="mt-2.5 text-[10px] text-[#5A5F6D]">
               Engine: {props.localTriage.modelName} · {props.localTriage.disclaimer}
             </p>
+
+            {/* Safe Escalation Bridge: Cloud ALWAYS goes through Step 2 Firewall first! */}
+            {props.cloudAudit === null && props.onBackToFirewall && (
+              <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] px-3.5 py-2.5 text-xs">
+                <span className="text-[#075985]">
+                  Want deeper clause-by-clause <strong>Cloud AI</strong> analysis? Masking in Step 2
+                  is required first.
+                </span>
+                <button
+                  type="button"
+                  onClick={props.onBackToFirewall}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#0369A1] px-3 text-[11px] font-semibold text-[#FFFFFF] transition-colors hover:bg-[#075985]"
+                >
+                  <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Review &amp; Mask in Step 2 →</span>
+                </button>
+              </div>
+            )}
           </article>
         )}
 

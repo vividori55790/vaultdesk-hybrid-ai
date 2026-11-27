@@ -4,13 +4,14 @@ import {
   ArrowRight,
   Check,
   ClipboardPaste,
+  Cloud,
   Cpu,
   FileImage,
   FileText,
   GripVertical,
   Loader2,
   Lock,
-  SlidersHorizontal,
+  ShieldCheck,
   Trash2,
   Upload,
   UploadCloud,
@@ -32,12 +33,10 @@ export interface InputPaneProps {
   readonly onUploadFile: (file: File) => void;
   readonly imageArtifact: ValidatedImageArtifact | null;
   readonly onRemoveImage: () => void;
-  readonly allowCloudFallback: boolean;
-  readonly onToggleCloudFallback: (allowed: boolean) => void;
   readonly isRunningLocalTriage: boolean;
-  readonly onRunLocalTriage: () => void;
+  readonly onRunLocalDirect: () => void;
   readonly onCancelInference: () => void;
-  readonly onProceedToFirewall: () => void;
+  readonly onProceedToCloudFirewall: () => void;
   readonly activeSampleId: SyntheticSampleDoc['id'] | null;
   readonly redactionCount: number;
 }
@@ -406,72 +405,65 @@ export function InputPane(props: InputPaneProps): React.JSX.Element {
             </div>
           </div>
 
-          {/* Natural 1 -> 2 Primary Action Bar (Step 3 skip stays optional, never forced) */}
-          <div className="mt-3.5 space-y-2 border-t border-[#E8E4DB] pt-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={!hasContent || props.isRunningLocalTriage}
-                onClick={props.onProceedToFirewall}
-                className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-[#047857] px-4 text-xs font-semibold text-[#FFFFFF] shadow-sm transition-colors duration-200 ease-editorial hover:bg-[#065F46] disabled:cursor-not-allowed disabled:bg-[#E5E0D6] disabled:text-[#5A5F6D] disabled:shadow-none"
-              >
-                {!hasContent ? (
-                  <>
-                    <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-                    <span>Paste text above to continue</span>
-                  </>
-                ) : (
-                  <>
-                    <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-                    <span>
-                      Next: Review &amp; Mask Private Data ({props.redactionCount} detected)
-                    </span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </>
-                )}
-              </button>
-
-              {hasContent && !props.isRunningLocalTriage && (
+          {/* Explicit Dual-Track Choice: Local Direct (1->3, 0 B Network) vs Cloud via Mandatory Step 2 Firewall (1->2->3) */}
+          <div className="mt-3.5 border-t border-[#E8E4DB] pt-3.5">
+            {props.isRunningLocalTriage ? (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#059669]/40 bg-[#ECFDF5] px-4 py-2.5">
+                <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#065F46]">
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>Running Local On-Device AI (0 B Network)…</span>
+                </span>
                 <button
                   type="button"
-                  onClick={props.onRunLocalTriage}
-                  title="Skip manual mask review and run On-Device AI Audit immediately"
-                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[#D4CFC4] bg-[#F7F5F0] px-3.5 text-xs font-semibold text-[#3F4450] transition-colors duration-200 ease-editorial hover:border-[#059669]/50 hover:bg-[#ECE8DF] hover:text-[#14161B]"
+                  onClick={props.onCancelInference}
+                  aria-label="Cancel running triage"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#FECDD3] bg-[#FFF1F2] px-3 text-xs font-semibold text-[#9F1239] hover:bg-[#FFE4E6]"
                 >
-                  <Cpu className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
-                  <span>Skip to AI Audit</span>
+                  <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  Cancel
                 </button>
-              )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {/* Path A: Pure Local On-Device (Skips unnecessary Step 2 masking, strictly 0 B network!) */}
+                <button
+                  type="button"
+                  disabled={!hasContent}
+                  onClick={props.onRunLocalDirect}
+                  className="group flex items-center justify-between gap-3 rounded-xl border border-[#047857] bg-[#047857] px-4 py-3 text-left text-[#FFFFFF] shadow-sm transition-all duration-200 ease-editorial hover:bg-[#065F46] disabled:cursor-not-allowed disabled:border-[#DDD7CB] disabled:bg-[#E5E0D6] disabled:text-[#5A5F6D] disabled:shadow-none"
+                >
+                  <div className="min-w-0">
+                    <span className="flex items-center gap-1.5 text-xs font-bold">
+                      <Cpu className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>Run Local AI Now (1 → 3)</span>
+                    </span>
+                    <span className="mt-0.5 block text-[11px] opacity-90">
+                      Stays on PC · 0 B network · No masking needed
+                    </span>
+                  </div>
+                  <ArrowRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                </button>
 
-              {props.isRunningLocalTriage && (
-                <>
-                  <span className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#ECFDF5] px-3.5 text-xs font-semibold text-[#065F46]">
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    Scanning Locally…
-                  </span>
-                  <button
-                    type="button"
-                    onClick={props.onCancelInference}
-                    aria-label="Cancel running triage"
-                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-3.5 text-xs font-semibold text-[#9F1239] transition-colors duration-200 ease-editorial hover:bg-[#FFE4E6]"
-                  >
-                    <XCircle className="h-4 w-4" aria-hidden="true" />
-                    Cancel
-                  </button>
-                </>
-              )}
-            </div>
-
-            {hasContent && (
-              <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[#5A5F6D]">
-                <input
-                  type="checkbox"
-                  checked={props.allowCloudFallback}
-                  onChange={(e) => props.onToggleCloudFallback(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-[#C5BEB0] bg-[#FFFFFF] text-[#047857]"
-                />
-                <span>If On-Device AI is unavailable, allow masked text fallback to Cloud</span>
-              </label>
+                {/* Path B: Cloud Deep Audit (ALWAYS requires Step 2 Firewall gate — zero accidental cloud leak!) */}
+                <button
+                  type="button"
+                  disabled={!hasContent}
+                  onClick={props.onProceedToCloudFirewall}
+                  className="group flex items-center justify-between gap-3 rounded-xl border border-[#0284C7]/45 bg-[#F0F9FF] px-4 py-3 text-left text-[#0C4A6E] transition-all duration-200 ease-editorial hover:border-[#0284C7] hover:bg-[#E0F2FE] disabled:cursor-not-allowed disabled:border-[#DDD7CB] disabled:bg-[#F7F5F0] disabled:text-[#6B707D]"
+                >
+                  <div className="min-w-0">
+                    <span className="flex items-center gap-1.5 text-xs font-bold">
+                      <Cloud className="h-4 w-4 shrink-0 text-[#0284C7]" aria-hidden="true" />
+                      <span>Use Cloud AI → Step 2 Firewall</span>
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-1 text-[11px] text-[#075985]">
+                      <ShieldCheck className="h-3 w-3 shrink-0 text-[#059669]" aria-hidden="true" />
+                      <span>Masking required first ({props.redactionCount} detected)</span>
+                    </span>
+                  </div>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-[#0284C7] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                </button>
+              </div>
             )}
           </div>
         </div>

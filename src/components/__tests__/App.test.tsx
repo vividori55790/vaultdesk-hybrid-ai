@@ -34,8 +34,12 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Freelance Contract/i }));
     expect(screen.getByRole('textbox')).toBeInTheDocument();
 
-    // Switch to Step 2 (Firewall & X-Ray) via the focus stepper tab
-    fireEvent.click(screen.getByRole('tab', { name: /2\. Firewall & X-Ray/i }));
+    // Step 1 clearly separates Local Direct (1 -> 3, 0 B network) from Cloud via mandatory Step 2 Firewall
+    expect(screen.getByRole('button', { name: /Run Local AI Now \(1 → 3\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Use Cloud AI → Step 2 Firewall/i })).toBeInTheDocument();
+
+    // Enter Step 2 (Cloud Firewall) via the Cloud Firewall button
+    fireEvent.click(screen.getByRole('button', { name: /Use Cloud AI → Step 2 Firewall/i }));
 
     expect(screen.getByText(/redaction\(s\) active/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Privacy Boundary Indicator/i)).toBeInTheDocument();

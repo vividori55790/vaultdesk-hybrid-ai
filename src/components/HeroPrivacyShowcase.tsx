@@ -429,14 +429,6 @@ export function HeroPrivacyShowcase(props: HeroPrivacyShowcaseProps): React.JSX.
           )}
         </div>
       </div>
-
-      {/* Smooth Continuous Beat Progress Bar */}
-      <div className="mt-6 h-1 w-full overflow-hidden rounded-full bg-[#E5E0D6]" aria-hidden="true">
-        <div
-          className="h-full rounded-full bg-[#059669] transition-all duration-700 ease-editorial"
-          style={{ width: beat === 0 ? '22%' : beat === 1 ? '54%' : beat === 2 ? '82%' : '100%' }}
-        />
-      </div>
     </div>
   );
 }

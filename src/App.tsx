@@ -141,7 +141,6 @@ function VaultDeskWorkbench(): React.JSX.Element {
   const [disabledTokens, setDisabledTokens] = useState<Set<string>>(() => new Set());
   const [deSpecificityShield, setDeSpecificityShield] = useState(false);
   const [imageArtifact, setImageArtifact] = useState<ValidatedImageArtifact | null>(null);
-  const [allowCloudFallback, setAllowCloudFallback] = useState(false);
 
   const [runtime, setRuntime] = useState<FirebaseRuntime>(INITIAL_RUNTIME);
   const [nanoState, setNanoState] = useState<NanoAvailabilityState>('unavailable');
@@ -489,7 +488,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
         runtime,
         session: firewallSession,
         image: imageArtifact,
-        allowCloudFallback,
+        allowCloudFallback: false, // Hard invariant: Local path NEVER accidentally calls Cloud!
         remoteConfig: runtime.remoteValues,
         signal: controller.signal,
         onProgress: (ev) => {
@@ -556,7 +555,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
         setActiveStep('audit');
       }
     })();
-  }, [allowCloudFallback, firewallSession, imageArtifact, nanoState, rawText, runtime]);
+  }, [firewallSession, imageArtifact, rawText, runtime]);
 
   const handleRunCloudEscalation = useCallback((): void => {
     const textCheck = validateTextDocument(firewallSession.sanitizedPayload.sanitizedText);
@@ -986,10 +985,14 @@ function VaultDeskWorkbench(): React.JSX.Element {
                     },
                     {
                       id: 'firewall',
-                      label: '2. Firewall & X-Ray',
+                      label: '2. Cloud Firewall',
                       done: hasDocument && firewallSession.sanitizedPayload.redactionCount > 0,
-                      running: false,
-                      badge: `${firewallSession.sanitizedPayload.redactionCount} masked`,
+                      running: isSuggestingMasks,
+                      badge: isSuggestingMasks
+                        ? 'Scanning…'
+                        : hasDocument
+                          ? `${firewallSession.sanitizedPayload.redactionCount} masked`
+                          : 'Cloud Gate',
                     },
                     {
                       id: 'audit',
@@ -1067,16 +1070,14 @@ function VaultDeskWorkbench(): React.JSX.Element {
                     }}
                     imageArtifact={imageArtifact}
                     onRemoveImage={() => setImageArtifact(null)}
-                    allowCloudFallback={allowCloudFallback}
-                    onToggleCloudFallback={setAllowCloudFallback}
                     isRunningLocalTriage={isRunningLocalTriage}
-                    onRunLocalTriage={handleRunLocalTriage}
+                    onRunLocalDirect={handleRunLocalTriage}
                     onCancelInference={() => {
                       abortRef.current?.abort();
                       setIsRunningLocalTriage(false);
                       setIsRunningCloudEscalation(false);
                     }}
-                    onProceedToFirewall={() => handleSelectStep('firewall')}
+                    onProceedToCloudFirewall={() => handleSelectStep('firewall')}
                     activeSampleId={activeSampleId}
                     redactionCount={firewallSession.sanitizedPayload.redactionCount}
                   />
