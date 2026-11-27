@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -166,6 +166,12 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
   const [showAllTokens, setShowAllTokens] = useState(false);
   const [customInput, setCustomInput] = useState('');
   const [stagedTerms, setStagedTerms] = useState<string[]>([]);
+  const [wordBrush, setWordBrush] = useState<{
+    readonly segKey: string;
+    readonly anchorIdx: number;
+    readonly focusIdx: number;
+    readonly parts: readonly string[];
+  } | null>(null);
   const inspectorRef = useRef<HTMLDivElement | null>(null);
 
   const sanitizedLines = useMemo(
@@ -278,6 +284,29 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
     }
   };
 
+  useEffect(() => {
+    if (wordBrush === null) return;
+    const commitBrush = (): void => {
+      const start = Math.min(wordBrush.anchorIdx, wordBrush.focusIdx);
+      const end = Math.max(wordBrush.anchorIdx, wordBrush.focusIdx);
+      const combined = wordBrush.parts
+        .slice(start, end + 1)
+        .join('')
+        .replace(/\s+/g, ' ')
+        .trim();
+      setWordBrush(null);
+      if (combined.length >= 2) {
+        stagePhraseForBatch(combined);
+      }
+    };
+    window.addEventListener('pointerup', commitBrush);
+    window.addEventListener('pointercancel', commitBrush);
+    return () => {
+      window.removeEventListener('pointerup', commitBrush);
+      window.removeEventListener('pointercancel', commitBrush);
+    };
+  }, [wordBrush]);
+
   const handleApplyStagedBatch = (): void => {
     if (stagedTerms.length === 0) return;
     playRedactionClick(true);
@@ -292,27 +321,68 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
       return <span key={keyPrefix}>{text}</span>;
     }
     const parts = text.split(/(\s+)/);
+    const activeBrush = wordBrush !== null && wordBrush.segKey === keyPrefix ? wordBrush : null;
+    const brushStart = activeBrush ? Math.min(activeBrush.anchorIdx, activeBrush.focusIdx) : -1;
+    const brushEnd = activeBrush ? Math.max(activeBrush.anchorIdx, activeBrush.focusIdx) : -1;
+
     return (
-      <span key={keyPrefix}>
+      <span key={keyPrefix} className="select-none">
         {parts.map((part, i) => {
+          const isWhitespace = /^\s+$/.test(part);
+          const isBrushed = activeBrush !== null && i >= brushStart && i <= brushEnd;
+          if (isWhitespace) {
+            return (
+              <span
+                key={`${keyPrefix}-w-${i}`}
+                className={isBrushed ? 'bg-[#FDE68A]' : undefined}
+              >
+                {part}
+              </span>
+            );
+          }
           const clean = part.replace(/^[.,;:!?"'()]+|[.,;:!?"'()]+$/g, '').trim();
-          if (clean.length < 2 || /^\s+$/.test(part)) {
+          if (clean.length < 1) {
             return <span key={`${keyPrefix}-w-${i}`}>{part}</span>;
           }
           const isStaged = stagedTerms.some((t) => t.toLowerCase() === clean.toLowerCase());
           return (
-            <button
+            <span
               key={`${keyPrefix}-w-${i}`}
-              type="button"
-              onClick={() => stagePhraseForBatch(clean)}
+              role="button"
+              tabIndex={0}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                setWordBrush({
+                  segKey: keyPrefix,
+                  anchorIdx: i,
+                  focusIdx: i,
+                  parts,
+                });
+              }}
+              onPointerEnter={() => {
+                if (activeBrush !== null) {
+                  setWordBrush((prev) =>
+                    prev !== null && prev.segKey === keyPrefix ? { ...prev, focusIdx: i } : prev,
+                  );
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  stagePhraseForBatch(clean);
+                }
+              }}
               className={`inline cursor-pointer rounded px-0.5 text-left transition-colors ${
-                isStaged
-                  ? 'bg-[#FEF3C7] font-semibold text-[#92400E] ring-1 ring-[#F59E0B]/50'
-                  : 'hover:bg-[#D1FAE5] hover:text-[#065F46]'
+                isBrushed
+                  ? 'bg-[#FDE68A] font-semibold text-[#78350F] ring-1 ring-[#D97706]/60'
+                  : isStaged
+                    ? 'bg-[#FEF3C7] font-semibold text-[#92400E] ring-1 ring-[#F59E0B]/50'
+                    : 'hover:bg-[#D1FAE5] hover:text-[#065F46]'
               }`}
             >
               {part}
-            </button>
+            </span>
           );
         })}
       </span>
@@ -869,9 +939,18 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
           <p className="mt-2 flex items-center gap-1.5 text-[11px] text-[#5A5F6D]">
             <Highlighter className="h-3 w-3 text-[#059669]" aria-hidden="true" />
             <span>
-              <strong>Drag-select</strong> (auto word-snaps) or turn on{' '}
-              <strong>Tap-Word Pick</strong> to collect multiple words and batch-mask as{' '}
-              <code>[CUSTOM]</code> · Click any black bar to unmask.
+              {tapWordPickMode ? (
+                <>
+                  <strong>Tap a word or press &amp; sweep left/right</strong> across adjacent words
+                  — release to stage the whole phrase into <code>[CUSTOM]</code> batch.
+                </>
+              ) : (
+                <>
+                  <strong>Drag-select</strong> (auto word-snaps) or turn on{' '}
+                  <strong>Tap-Word Pick</strong> (tap or press-sweep across words) to batch-mask as{' '}
+                  <code>[CUSTOM]</code> · Click any black bar to unmask.
+                </>
+              )}
             </span>
           </p>
         )
