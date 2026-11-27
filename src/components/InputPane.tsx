@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -41,12 +48,24 @@ export interface InputPaneProps {
   readonly redactionCount: number;
 }
 
+interface DanglingSampleState {
+  readonly id: string;
+  readonly label: string;
+  readonly ext: string;
+  readonly isImage: boolean;
+  readonly x: number;
+  readonly y: number;
+  readonly tiltDeg: number;
+  readonly overDropzone: boolean;
+}
+
 export function InputPane(props: InputPaneProps): React.JSX.Element {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const dropzoneRef = useRef<HTMLDivElement | null>(null);
+  const suppressNextClickRef = useRef(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [draggingSampleLabel, setDraggingSampleLabel] = useState<string | null>(null);
-  const [draggingSampleId, setDraggingSampleId] = useState<string | null>(null);
+  const [dangling, setDangling] = useState<DanglingSampleState | null>(null);
   const [isPasteMode, setIsPasteMode] = useState(false);
 
   const hasContent = props.rawText.trim().length > 0 || props.imageArtifact !== null;
@@ -58,6 +77,79 @@ export function InputPane(props: InputPaneProps): React.JSX.Element {
     }
   }, [isPasteMode, hasContent]);
 
+  const loadSampleById = (sampleId: string): void => {
+    if (sampleId === 'receipt-png') {
+      props.onLoadSampleReceiptPng();
+      return;
+    }
+    const matched = SYNTHETIC_SAMPLES.find((item) => item.id === sampleId);
+    if (matched !== undefined) {
+      props.onLoadSample(matched);
+    }
+  };
+
+  const handleSamplePointerDown = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    sampleId: string,
+    label: string,
+    ext: string,
+    isImage: boolean,
+  ): void => {
+    if (event.button !== 0) return;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let lastX = startX;
+    let activated = false;
+
+    const isPointInsideDropzone = (x: number, y: number): boolean => {
+      const rect = dropzoneRef.current?.getBoundingClientRect();
+      if (!rect) return false;
+      return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    };
+
+    const onMove = (moveEv: PointerEvent): void => {
+      const dist = Math.hypot(moveEv.clientX - startX, moveEv.clientY - startY);
+      if (!activated && dist < 6) {
+        return;
+      }
+      activated = true;
+      suppressNextClickRef.current = true;
+      const vx = moveEv.clientX - lastX;
+      lastX = moveEv.clientX;
+      const tilt = Math.max(-22, Math.min(22, -vx * 1.45));
+      setDangling({
+        id: sampleId,
+        label,
+        ext,
+        isImage,
+        x: moveEv.clientX,
+        y: moveEv.clientY,
+        tiltDeg: tilt,
+        overDropzone: isPointInsideDropzone(moveEv.clientX, moveEv.clientY),
+      });
+    };
+
+    const onUp = (upEv: PointerEvent): void => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      if (activated) {
+        const droppedInZone = isPointInsideDropzone(upEv.clientX, upEv.clientY);
+        setDangling(null);
+        if (droppedInZone) {
+          loadSampleById(sampleId);
+        }
+        window.setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 0);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>): void => {
     const file = event.target.files?.[0];
     if (file) {
@@ -66,42 +158,14 @@ export function InputPane(props: InputPaneProps): React.JSX.Element {
     event.target.value = '';
   };
 
-  const handleSampleDragStart = (
-    event: DragEvent<HTMLButtonElement>,
-    sampleId: string,
-    label: string,
-  ): void => {
-    event.dataTransfer.effectAllowed = 'copy';
-    event.dataTransfer.setData(SAMPLE_DRAG_MIME, sampleId);
-    event.dataTransfer.setData('text/plain', label);
-    setDraggingSampleId(sampleId);
-    setDraggingSampleLabel(label);
-  };
-
-  const handleSampleDragEnd = (): void => {
-    setDraggingSampleId(null);
-    setDraggingSampleLabel(null);
-    setIsDragging(false);
-  };
-
   const handleDrop = (event: DragEvent<HTMLDivElement>): void => {
     event.preventDefault();
     setIsDragging(false);
 
-    const droppedSampleId = event.dataTransfer.getData(SAMPLE_DRAG_MIME) || draggingSampleId;
-    setDraggingSampleId(null);
-    setDraggingSampleLabel(null);
-
-    if (droppedSampleId === 'receipt-png') {
-      props.onLoadSampleReceiptPng();
-      return;
-    }
+    const droppedSampleId = event.dataTransfer.getData(SAMPLE_DRAG_MIME);
     if (droppedSampleId) {
-      const matched = SYNTHETIC_SAMPLES.find((item) => item.id === droppedSampleId);
-      if (matched !== undefined) {
-        props.onLoadSample(matched);
-        return;
-      }
+      loadSampleById(droppedSampleId);
+      return;
     }
 
     const file = event.dataTransfer.files[0];
@@ -167,6 +231,7 @@ export function InputPane(props: InputPaneProps): React.JSX.Element {
         /* FIRST-VIEW: Centered Hero Dropzone + Draggable / Clickable Samples */
         <div className="dossier-enter mt-4 flex flex-1 flex-col justify-between gap-4">
           <div
+            ref={dropzoneRef}
             role="region"
             aria-label="Upload file dropzone"
             onDragOver={(e) => {
@@ -178,14 +243,16 @@ export function InputPane(props: InputPaneProps): React.JSX.Element {
             onDrop={handleDrop}
             onClick={() => fileInputRef.current?.click()}
             className={`group flex min-h-[300px] flex-1 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-all duration-200 ease-editorial sm:px-12 sm:py-14 ${
-              isDragging || draggingSampleId !== null
-                ? 'scale-[1.005] border-[#059669] bg-[#ECFDF5] ring-4 ring-[#059669]/15'
-                : 'border-[#CFC9BC] bg-[#FAFAF7] hover:border-[#059669]/70 hover:bg-[#F5F9F7]'
+              isDragging || dangling?.overDropzone
+                ? 'scale-[1.008] border-[#059669] bg-[#ECFDF5] ring-4 ring-[#059669]/20'
+                : dangling !== null
+                  ? 'border-[#059669]/65 bg-[#F5FBF8]'
+                  : 'border-[#CFC9BC] bg-[#FAFAF7] hover:border-[#059669]/70 hover:bg-[#F5F9F7]'
             }`}
           >
             <div
               className={`flex h-16 w-16 items-center justify-center rounded-2xl border transition-transform duration-200 ease-editorial ${
-                isDragging || draggingSampleId !== null
+                isDragging || dangling?.overDropzone
                   ? 'scale-110 border-[#059669] bg-[#059669] text-[#FFFFFF] shadow-md'
                   : 'border-[#059669]/25 bg-[#ECFDF5] text-[#059669] group-hover:scale-105'
               }`}
@@ -194,11 +261,13 @@ export function InputPane(props: InputPaneProps): React.JSX.Element {
             </div>
 
             <p className="font-editorial mt-5 text-xl font-semibold tracking-tight text-[#14161B] sm:text-2xl">
-              {draggingSampleLabel !== null
-                ? `Drop here to open "${draggingSampleLabel}"`
-                : isDragging
-                  ? 'Release to load document locally'
-                  : 'Drop a file here, or click to upload'}
+              {dangling?.overDropzone
+                ? `Release to open "${dangling.label}"`
+                : dangling !== null
+                  ? `Drop "${dangling.label}" right here`
+                  : isDragging
+                    ? 'Release to load document locally'
+                    : 'Drop a file here, or click to upload'}
             </p>
 
             <p className="mt-1.5 text-xs text-[#5A5F6D] sm:text-sm">
@@ -252,12 +321,19 @@ export function InputPane(props: InputPaneProps): React.JSX.Element {
                 <button
                   key={sample.id}
                   type="button"
-                  draggable
-                  onDragStart={(e) => handleSampleDragStart(e, sample.id, sample.label)}
-                  onDragEnd={handleSampleDragEnd}
-                  onClick={() => props.onLoadSample(sample)}
-                  title={`Click or drag "${sample.label}" into the upload box`}
-                  className="group flex cursor-grab items-center gap-2 rounded-xl border border-[#DDD7CB] bg-[#FFFFFF] px-2.5 py-2 text-left transition-all duration-200 ease-editorial hover:-translate-y-0.5 hover:border-[#059669] hover:bg-[#ECFDF5]/50 hover:shadow-xs active:cursor-grabbing"
+                  onPointerDown={(e) =>
+                    handleSamplePointerDown(e, sample.id, sample.label, '.txt', false)
+                  }
+                  onClick={() => {
+                    if (suppressNextClickRef.current) return;
+                    props.onLoadSample(sample);
+                  }}
+                  title={`Click or grab & dangle "${sample.label}" into the upload box`}
+                  className={`group flex select-none cursor-grab items-center gap-2 rounded-xl border bg-[#FFFFFF] px-2.5 py-2 text-left transition-all duration-200 ease-editorial hover:-translate-y-0.5 hover:border-[#059669] hover:bg-[#ECFDF5]/50 hover:shadow-xs active:cursor-grabbing ${
+                    dangling?.id === sample.id
+                      ? 'border-dashed border-[#059669]/60 opacity-40'
+                      : 'border-[#DDD7CB]'
+                  }`}
                 >
                   <GripVertical
                     className="h-3.5 w-3.5 shrink-0 text-[#B4AEA2] group-hover:text-[#059669]"
@@ -277,12 +353,19 @@ export function InputPane(props: InputPaneProps): React.JSX.Element {
 
               <button
                 type="button"
-                draggable
-                onDragStart={(e) => handleSampleDragStart(e, 'receipt-png', 'Receipt PNG')}
-                onDragEnd={handleSampleDragEnd}
-                onClick={props.onLoadSampleReceiptPng}
-                title='Click or drag "Receipt PNG" into the upload box'
-                className="group flex cursor-grab items-center gap-2 rounded-xl border border-[#DDD7CB] bg-[#FFFFFF] px-2.5 py-2 text-left transition-all duration-200 ease-editorial hover:-translate-y-0.5 hover:border-[#0284C7] hover:bg-[#F0F9FF]/60 hover:shadow-xs active:cursor-grabbing"
+                onPointerDown={(e) =>
+                  handleSamplePointerDown(e, 'receipt-png', 'Receipt PNG', '.png', true)
+                }
+                onClick={() => {
+                  if (suppressNextClickRef.current) return;
+                  props.onLoadSampleReceiptPng();
+                }}
+                title='Click or grab & dangle "Receipt PNG" into the upload box'
+                className={`group flex select-none cursor-grab items-center gap-2 rounded-xl border bg-[#FFFFFF] px-2.5 py-2 text-left transition-all duration-200 ease-editorial hover:-translate-y-0.5 hover:border-[#0284C7] hover:bg-[#F0F9FF]/60 hover:shadow-xs active:cursor-grabbing ${
+                  dangling?.id === 'receipt-png'
+                    ? 'border-dashed border-[#0284C7]/60 opacity-40'
+                    : 'border-[#DDD7CB]'
+                }`}
               >
                 <GripVertical
                   className="h-3.5 w-3.5 shrink-0 text-[#B4AEA2] group-hover:text-[#0284C7]"
@@ -300,6 +383,38 @@ export function InputPane(props: InputPaneProps): React.JSX.Element {
               </button>
             </div>
           </div>
+
+          {/* Physical Pendulum-Dangling Sample Card Following Cursor Tip */}
+          {dangling !== null && (
+            <div
+              aria-hidden="true"
+              style={{
+                left: dangling.x,
+                top: dangling.y + 6,
+                transform: `translateX(-50%) rotate(${dangling.tiltDeg}deg) scale(${dangling.overDropzone ? 1.05 : 1})`,
+                transformOrigin: 'top center',
+              }}
+              className={`pointer-events-none fixed z-50 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 shadow-[0_18px_36px_rgba(20,22,27,0.22)] transition-transform duration-150 ease-editorial ${
+                dangling.overDropzone
+                  ? 'border-[#059669] bg-[#ECFDF5] text-[#065F46]'
+                  : 'border-[#14161B]/25 bg-[#FFFFFF] text-[#14161B]'
+              }`}
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F7F5F0]">
+                {dangling.isImage ? (
+                  <FileImage className="h-4 w-4 text-[#0369A1]" />
+                ) : (
+                  <FileText className="h-4 w-4 text-[#059669]" />
+                )}
+              </span>
+              <div>
+                <p className="text-xs font-bold leading-tight">{dangling.label}</p>
+                <p className="font-mono text-[10px] text-[#5A5F6D]">
+                  {dangling.overDropzone ? 'Release to load' : `${dangling.ext} · synthetic`}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         /* LOADED / EDITING VIEW: Sample Switcher + Editor Textarea + Action CTA */

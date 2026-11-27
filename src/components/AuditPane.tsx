@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   Cpu,
   Download,
@@ -140,6 +143,7 @@ function getSeverityStyle(severity: 'low' | 'medium' | 'high' | 'critical'): {
 }
 
 export function AuditPane(props: AuditPaneProps): React.JSX.Element {
+  const [traceExpanded, setTraceExpanded] = useState(false);
   const hasAnyOutput = props.localTriage !== null || props.cloudAudit !== null;
   const isRunning = props.isRunningLocalTriage || props.isRunningCloudEscalation;
   const activeStageIdx = getActiveGpuStageIndex(props.livePhase, props.isRunningCloudEscalation);
@@ -344,29 +348,53 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
           </div>
         )}
 
-        {/* Completed Execution Provenance Trace — shown cleanly AFTER completion (never while spinning!) */}
+        {/* Completed Execution Provenance Trace — collapsed by default to keep audit report crisp */}
         {!isRunning && props.traceSteps.length > 0 && (
           <div
             aria-label="AI Execution Trace"
-            className="rounded-xl border border-[#E2DDD3] bg-[#F7F5F0] px-3.5 py-2.5"
+            className="rounded-xl border border-[#E2DDD3] bg-[#F7F5F0]"
           >
-            <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[#4B505C]">
-              <Sparkles className="h-3 w-3 text-[#059669]" aria-hidden="true" />
-              Live AI Pipeline Trace
-            </p>
-            <ol className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
-              {props.traceSteps.map((step, idx) => (
-                <li key={`trace-${idx}`} className="inline-flex items-center gap-1.5">
-                  {step.status === 'fallback' ? (
-                    <Info className="h-3 w-3 shrink-0 text-[#B45309]" aria-hidden="true" />
-                  ) : (
-                    <CheckCircle2 className="h-3 w-3 shrink-0 text-[#059669]" aria-hidden="true" />
-                  )}
-                  <span className="font-semibold text-[#14161B]">{step.label}:</span>
-                  <span className="text-[#4B505C]">{step.detail}</span>
-                </li>
-              ))}
-            </ol>
+            <button
+              type="button"
+              aria-expanded={traceExpanded}
+              onClick={() => setTraceExpanded((prev) => !prev)}
+              className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-[11px] font-semibold text-[#4B505C] transition-colors hover:text-[#14161B]"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
+                <span className="font-bold uppercase tracking-[0.06em]">
+                  Live AI Pipeline Trace
+                </span>
+                <span className="rounded-full border border-[#DDD7CB] bg-[#FFFFFF] px-2 py-0.5 font-mono text-[10px] font-medium text-[#065F46]">
+                  {props.traceSteps.length} steps verified
+                </span>
+              </span>
+              {traceExpanded ? (
+                <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              )}
+            </button>
+            {traceExpanded && (
+              <ol className="dossier-enter space-y-1.5 border-t border-[#E5E0D6] px-3.5 py-2.5 text-[11px]">
+                {props.traceSteps.map((step, idx) => (
+                  <li key={`trace-${idx}`} className="flex items-start gap-1.5">
+                    {step.status === 'fallback' ? (
+                      <Info className="mt-0.5 h-3 w-3 shrink-0 text-[#B45309]" aria-hidden="true" />
+                    ) : (
+                      <CheckCircle2
+                        className="mt-0.5 h-3 w-3 shrink-0 text-[#059669]"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <div>
+                      <span className="font-semibold text-[#14161B]">{step.label}: </span>
+                      <span className="text-[#4B505C]">{step.detail}</span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
           </div>
         )}
 

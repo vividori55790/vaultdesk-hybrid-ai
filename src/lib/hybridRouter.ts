@@ -866,6 +866,7 @@ function parseOrAdaptOnDeviceOutput(
 export interface SemanticRedactionSuggestion {
   readonly term: string;
   readonly reason: string;
+  readonly occurrences?: number;
 }
 
 export interface SemanticRedactionResult {
@@ -874,61 +875,272 @@ export interface SemanticRedactionResult {
   readonly latencyMs: number;
 }
 
-const COMMON_NON_SENSITIVE_TERMS = new Set([
+/**
+ * Comprehensive blocklist of generic field labels, column headers, and data-type words
+ * so a small on-device LLM can NEVER mistakenly suggest "Client", "Tax ID", "Organization",
+ * "Address", etc. instead of actual concrete document VALUES.
+ */
+const FIELD_LABEL_AND_TYPE_BLOCKLIST = new Set([
   'agreement',
   'contract',
   'summary',
   'document',
   'section',
+  'article',
+  'clause',
   'client',
   'contractor',
-  'payment',
-  'liability',
-  'confidential',
+  'vendor',
+  'supplier',
+  'merchant',
+  'customer',
+  'employee',
+  'cardholder',
+  'holder',
+  'account holder',
   'patient',
   'doctor',
+  'physician',
+  'provider',
   'hospital',
   'clinic',
-  'statement',
+  'department',
+  'organization',
+  'org',
+  'company',
+  'company name',
+  'business',
+  'entity',
+  'person',
+  'person name',
+  'name',
+  'full name',
+  'contact',
+  'contact name',
+  'signed by',
+  'prepared for',
+  'signature',
+  'email',
+  'email address',
+  'phone',
+  'phone number',
+  'mobile',
+  'tel',
+  'telephone',
+  'address',
+  'street address',
+  'location',
+  'city',
+  'state',
+  'zip',
+  'ssn',
+  'tax id',
+  'tax id / ssn',
+  'rrn',
+  'iban',
+  'settlement iban',
+  'account',
+  'account number',
+  'routing',
+  'routing number',
+  'card',
+  'card number',
+  'payment',
+  'amount',
+  'total',
+  'subtotal',
+  'balance',
+  'fee',
+  'price',
+  'currency',
+  'date',
+  'effective date',
+  'due date',
+  'visit date',
+  'dob',
+  'birth date',
   'invoice',
   'receipt',
-  'total',
+  'statement',
+  'ledger',
+  'expense',
+  'liability',
+  'indemnity',
+  'confidential',
+  'private',
+  'sensitive',
+  'secret',
+  'internal',
+  'project',
+  'project name',
+  'codename',
+  'reference',
+  'ref',
+  'id',
+  'identifier',
+  'case',
+  'case id',
+  'mrn',
+  'policy',
+  'number',
+  'category',
+  'type',
+  'data type',
+  'field',
+  'label',
+  'value',
+  'status',
   'notes',
+  'note',
   'terms',
+  'diagnosis',
+  'medication',
+  'prescription',
+  'treatment',
+  'description',
+  'none',
+  'n/a',
+  '성명',
+  '이름',
+  '고객명',
+  '환자명',
+  '계약자',
+  '연락처',
+  '전화번호',
+  '이메일',
+  '주소',
+  '계좌번호',
+  '주민등록번호',
+  '회사명',
+  '기관명',
+  '금액',
+  '합계',
+  '날짜',
+  '일자',
+  '비고',
+  '계약서',
 ]);
+
+function escapeRegExpLiteral(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Returns true ONLY if `term` appears at least once in `doc` as an actual value
+ * (i.e. NOT immediately followed by a field-label colon like "Client:" or "Tax ID:").
+ */
+function hasNonLabelValueOccurrence(doc: string, term: string): boolean {
+  const re = new RegExp(escapeRegExpLiteral(term), 'gi');
+  let m: RegExpExecArray | null = re.exec(doc);
+  while (m !== null) {
+    const after = doc.slice(m.index + m[0].length, m.index + m[0].length + 4);
+    const before = doc.slice(Math.max(0, m.index - 2), m.index);
+    const isFollowedByColon = /^\s*[:：]/.test(after);
+    const isInsideBracket = before.includes('[') && after.includes(']');
+    if (!isFollowedByColon && !isInsideBracket) {
+      return true;
+    }
+    if (m[0].length === 0) re.lastIndex += 1;
+    m = re.exec(doc);
+  }
+  return false;
+}
+
+function splitDocIntoMaskChunks(doc: string, chunkChars = 2200, maxChunks = 8): string[] {
+  if (doc.length <= chunkChars) {
+    return [doc];
+  }
+  const paragraphs = doc.split(/\n{2,}/);
+  const chunks: string[] = [];
+  let current = '';
+
+  for (const para of paragraphs) {
+    if (current.length > 0 && current.length + para.length + 2 > chunkChars) {
+      chunks.push(current.trim());
+      current = para;
+    } else {
+      current = current.length > 0 ? `${current}\n\n${para}` : para;
+    }
+    while (current.length > chunkChars) {
+      chunks.push(current.slice(0, chunkChars).trim());
+      current = current.slice(chunkChars);
+    }
+  }
+  if (current.trim().length > 0) {
+    chunks.push(current.trim());
+  }
+
+  if (chunks.length <= maxChunks) {
+    return chunks;
+  }
+  // Evenly sample across the entire document (start -> middle -> end) if doc is massive
+  const sampled: string[] = [];
+  for (let i = 0; i < maxChunks; i += 1) {
+    const idx = Math.min(
+      chunks.length - 1,
+      Math.round((i * (chunks.length - 1)) / Math.max(1, maxChunks - 1)),
+    );
+    const picked = chunks[idx];
+    if (picked && !sampled.includes(picked)) {
+      sampled.push(picked);
+    }
+  }
+  return sampled;
+}
 
 function extractHeuristicSensitiveTerms(sanitizedText: string): SemanticRedactionSuggestion[] {
   const found: SemanticRedactionSuggestion[] = [];
   const seen = new Set<string>();
-  const patterns: ReadonlyArray<{ readonly regex: RegExp; readonly reason: string }> = [
+  const patterns: ReadonlyArray<{
+    readonly regex: RegExp;
+    readonly reason: string;
+    readonly group?: number;
+  }> = [
     {
       regex: /\b(?:Project|Codename|Initiative|Operation)\s+[A-Z][A-Za-z0-9-]{2,24}\b/g,
       reason: 'Project codename',
     },
     {
       regex:
-        /\b[A-Z][A-Za-z0-9&'-]+(?:\s+[A-Z][A-Za-z0-9&'-]+){0,3}\s+(?:LLC|Inc\.?|Corp\.?|Ltd\.?|Hospital|Clinic|Medical Center|Health|Bank|Partners|Labs)\b/g,
-      reason: 'Organization / entity',
+        /\b[A-Z][A-Za-z0-9&'-]+(?:\s+[A-Z][A-Za-z0-9&'-]+){0,3}\s+(?:LLC|Inc\.?|Corp\.?|Ltd\.?|Hospital|Clinic|Medical Center|Health|Bank|Partners|Labs|Group|Systems)\b/g,
+      reason: 'Organization',
+    },
+    {
+      regex:
+        /(?:주식회사|㈜)\s*[가-힣A-Za-z0-9]{2,16}|[가-힣]{2,12}(?:주식회사|병원|의원|클리닉|은행|법무법인|회계법인)/g,
+      reason: 'Organization',
     },
     {
       regex: /\b(?:Dr\.|Mr\.|Ms\.|Mrs\.)\s+[A-Z][a-z]{2,20}(?:\s+[A-Z][a-z]{2,20})?\b/g,
-      reason: 'Person title & name',
+      reason: 'Person name',
     },
     {
-      regex: /\b(?:MRN|Case|Account|Ref|Reference|Employee|Policy)\s*(?:#|ID|No\.?)?:?\s*[A-Z0-9-]{4,20}\b/gi,
-      reason: 'Internal identifier',
+      // Capture ONLY the VALUE (group 1), NEVER the "Reference:" / "MRN:" label!
+      regex:
+        /\b(?:MRN|Case|Ref|Reference|Employee|Policy|Invoice|Member|Order)\s*(?:#|ID|No\.?)?\s*[:#]\s*([A-Z0-9][A-Z0-9-]{3,22})\b/gi,
+      reason: 'ID / Reference',
+      group: 1,
+    },
+    {
+      regex:
+        /\b\d{1,5}\s+[A-Z][A-Za-z0-9.-]+(?:\s+[A-Z][A-Za-z0-9.-]+){0,3}\s+(?:St\.?|Street|Ave\.?|Avenue|Rd\.?|Road|Blvd\.?|Dr\.?|Drive|Lane|Ln\.?|Way|Suite)\b/g,
+      reason: 'Street address',
     },
   ];
 
-  for (const { regex, reason } of patterns) {
+  for (const { regex, reason, group } of patterns) {
     for (const match of sanitizedText.matchAll(regex)) {
-      const term = match[0].trim();
+      const captured = group !== undefined ? match[group] : match[0];
+      if (!captured) continue;
+      const term = captured.trim();
       const key = term.toLowerCase();
       if (
         term.length >= 3 &&
         term.length <= 48 &&
         !term.includes('[') &&
-        !COMMON_NON_SENSITIVE_TERMS.has(key) &&
+        !term.includes(']') &&
+        !FIELD_LABEL_AND_TYPE_BLOCKLIST.has(key) &&
+        hasNonLabelValueOccurrence(sanitizedText, term) &&
         !seen.has(key)
       ) {
         seen.add(key);
@@ -936,18 +1148,18 @@ function extractHeuristicSensitiveTerms(sanitizedText: string): SemanticRedactio
       }
     }
   }
-  return found.slice(0, 8);
+  return found.slice(0, 32);
 }
 
 /**
  * Uses Chrome's ON-DEVICE local LLM strictly inside the browser (0 B ever sent to cloud!)
- * to discover semantic confidential entities (codenames, company names, internal IDs, non-Western names)
- * that regex rules miss. Falls back transparently to local heuristic extraction if Nano is unavailable.
+ * with chunked full-document coverage and strict value-only filtering (rejects field labels & data types)
+ * to discover confidential entities that regex rules miss.
  */
 export async function suggestSemanticRedactionsOnDevice(
   sanitizedText: string,
   alreadyMaskedTerms: readonly string[],
-  timeoutMs = 25000,
+  timeoutMs = 35000,
   signal?: AbortSignal,
   onProgress?: (event: OnDeviceProgressEvent) => void,
 ): Promise<Result<SemanticRedactionResult, AppError>> {
@@ -978,26 +1190,43 @@ export async function suggestSemanticRedactionsOnDevice(
       [];
     const seen = new Set<string>(existingSet);
     for (const item of candidates) {
-      const clean = item.term.replace(/^["'`*]+|["'`*.,;:]+$/g, '').trim();
-      const key = clean.toLowerCase();
+      // If the LLM accidentally returned "Vendor: Northstar Labs", strip the key prefix to keep ONLY the value
+      let cleanedTerm = item.term.replace(/^["'`*]+|["'`*.,;:]+$/g, '').trim();
+      const colonIdx = cleanedTerm.indexOf(':');
+      if (colonIdx > 0 && colonIdx < 24) {
+        const leftPart = cleanedTerm.slice(0, colonIdx).trim().toLowerCase();
+        const rightPart = cleanedTerm.slice(colonIdx + 1).trim();
+        if (FIELD_LABEL_AND_TYPE_BLOCKLIST.has(leftPart) && rightPart.length >= 3) {
+          cleanedTerm = rightPart;
+        }
+      }
+
+      const key = cleanedTerm.toLowerCase();
       if (
-        clean.length >= 3 &&
-        clean.length <= 48 &&
-        !clean.includes('[') &&
-        !clean.includes(']') &&
-        !COMMON_NON_SENSITIVE_TERMS.has(key) &&
+        cleanedTerm.length >= 3 &&
+        cleanedTerm.length <= 48 &&
+        !cleanedTerm.includes('[') &&
+        !cleanedTerm.includes(']') &&
+        !cleanedTerm.includes('\n') &&
+        !FIELD_LABEL_AND_TYPE_BLOCKLIST.has(key) &&
         !seen.has(key) &&
-        lowerDoc.includes(key)
+        lowerDoc.includes(key) &&
+        hasNonLabelValueOccurrence(trimmedDoc, cleanedTerm)
       ) {
+        const freq = countOccurrences(key);
         seen.add(key);
         out.push({
-          suggestion: { term: clean, reason: item.reason.slice(0, 32) || 'Confidential term' },
-          freq: countOccurrences(key),
+          suggestion: {
+            term: cleanedTerm,
+            reason: item.reason.slice(0, 28) || 'Confidential value',
+            occurrences: freq,
+          },
+          freq,
         });
       }
     }
     out.sort((a, b) => b.freq - a.freq);
-    return out.slice(0, 24).map((entry) => entry.suggestion);
+    return out.slice(0, 28).map((entry) => entry.suggestion);
   };
 
   onProgress?.({
@@ -1008,71 +1237,70 @@ export async function suggestSemanticRedactionsOnDevice(
   const chromeApi = getChromeLanguageModelApi();
 
   if ((nanoState === 'available' || nanoState === 'downloadable') && chromeApi !== null) {
-    // For large documents (up to 9,216 tokens / ~36K chars), sample Start + Middle + End
-    // so the local LLM inspects parties/headers, core clauses, and signature blocks.
-    let snippet: string;
-    if (trimmedDoc.length <= FAST_ON_DEVICE_MAX_INPUT_CHARS) {
-      snippet = trimmedDoc;
-    } else {
-      const sliceSize = 1050;
-      const midStart = Math.max(sliceSize, Math.floor((trimmedDoc.length - sliceSize) / 2));
-      const endStart = Math.max(midStart + sliceSize, trimmedDoc.length - sliceSize);
-      snippet = [
-        trimmedDoc.slice(0, sliceSize),
-        '--- [MIDDLE EXCERPT] ---',
-        trimmedDoc.slice(midStart, midStart + sliceSize),
-        '--- [END EXCERPT] ---',
-        trimmedDoc.slice(endStart),
-      ].join('\n');
-    }
+    const chunks = splitDocIntoMaskChunks(trimmedDoc, 2200, 8);
+    const totalTimeout = Math.max(timeoutMs, chunks.length * 14000);
+    const parsedFromAi: SemanticRedactionSuggestion[] = [];
 
-    const prompt = [
-      'Find up to 10 remaining sensitive proper nouns or secrets NOT already replaced by [BRACKETS] in this document (e.g., company names, project codenames, clinics, personal names, internal IDs).',
-      'Copy each exact substring verbatim from the text, one per line as: TERM | short reason',
-      'If none, reply: NONE',
-      '',
-      snippet,
-    ].join('\n');
-
-    const estTok = Math.ceil(prompt.length / 3.5);
     const aiRun = await runWithTimeout(async (sig) => {
       onProgress?.({
         phase: 'loading_gpu',
-        detail: 'Loading local Chrome Built-in AI model into GPU memory…',
+        detail: `Loading Chrome Built-in AI GPU model (${chunks.length} chunk${chunks.length > 1 ? 's' : ''} to scan)…`,
       });
-      let session: ChromeLanguageModelSession;
-      try {
-        session = await chromeApi.create({ temperature: 0.2, topK: 5, signal: sig });
-      } catch {
-        session = await chromeApi.create({ signal: sig });
-      }
-      try {
-        onProgress?.({
-          phase: 'prefill',
-          detail: `Scanning ~${estTok} masked tokens locally for unmasked names, orgs & codenames…`,
-        });
-        return await consumePromptStream(session, prompt, sig, onProgress);
-      } finally {
-        session.destroy?.();
-      }
-    }, timeoutMs, signal);
 
-    if (aiRun.ok && aiRun.data.trim().length > 0) {
-      onProgress?.({
-        phase: 'validating',
-        detail: 'Verifying exact substring matches across full document (0 B cloud)…',
-      });
-      const parsed: SemanticRedactionSuggestion[] = [];
-      for (const rawLine of aiRun.data.split(/\r?\n/)) {
-        const line = rawLine.replace(/^\s*[-*•\d.)]+\s*/, '').trim();
-        if (!line || /^none$/i.test(line)) continue;
-        const [termPart, reasonPart] = line.split('|');
-        const term = (termPart ?? '').trim();
-        if (term.length >= 3) {
-          parsed.push({ term, reason: (reasonPart ?? 'AI detected').trim() });
+      for (let i = 0; i < chunks.length; i += 1) {
+        if (sig.aborted) break;
+        const chunk = chunks[i] ?? '';
+        const prompt = [
+          'Extract ONLY concrete sensitive VALUES (actual company names, person names, project codenames, clinic/hospital names, street addresses, or reference IDs) that are NOT already in [BRACKETS].',
+          'STRICT RULE: NEVER output field labels, headers, or generic data types (NO "Client", "Name", "Email", "Address", "Company", "Organization", "Patient", "Vendor", "Tax ID", "Amount", "Date", "Account", "Agreement", "Contract"). Output the ACTUAL VALUE only.',
+          'Example input: "Vendor: Northstar Labs Ltd. built Project Borealis at 410 Pine St."',
+          'Example output:',
+          'Northstar Labs Ltd. | ORG',
+          'Project Borealis | PROJECT',
+          '410 Pine St. | ADDRESS',
+          'Format: exact verbatim value | category (ORG, PERSON, PROJECT, ADDRESS, ID). Reply NONE if none.',
+          '',
+          chunk,
+        ].join('\n');
+
+        let session: ChromeLanguageModelSession;
+        try {
+          session = await chromeApi.create({ temperature: 0.15, topK: 5, signal: sig });
+        } catch {
+          session = await chromeApi.create({ signal: sig });
+        }
+        try {
+          const estTok = Math.ceil(prompt.length / 3.5);
+          onProgress?.({
+            phase: 'prefill',
+            detail:
+              chunks.length > 1
+                ? `Chunk ${i + 1}/${chunks.length}: Scanning ~${estTok} tokens on local GPU (0 B cloud)…`
+                : `Scanning ~${estTok} tokens on local GPU for concrete values (0 B cloud)…`,
+          });
+          const rawOut = await consumePromptStream(session, prompt, sig, onProgress);
+          for (const rawLine of rawOut.split(/\r?\n/)) {
+            const line = rawLine.replace(/^\s*[-*•\d.)]+\s*/, '').trim();
+            if (!line || /^none$/i.test(line)) continue;
+            const [termPart, reasonPart] = line.split('|');
+            const term = (termPart ?? '').trim();
+            if (term.length >= 3) {
+              parsedFromAi.push({ term, reason: (reasonPart ?? 'AI value').trim() });
+            }
+          }
+        } finally {
+          session.destroy?.();
         }
       }
-      const verified = filterValid([...parsed, ...extractHeuristicSensitiveTerms(trimmedDoc)]);
+      return parsedFromAi;
+    }, totalTimeout, signal);
+
+    if (aiRun.ok || parsedFromAi.length > 0) {
+      onProgress?.({
+        phase: 'validating',
+        detail: 'Filtering field labels & verifying exact value matches across full document…',
+      });
+      const verified = filterValid([...parsedFromAi, ...extractHeuristicSensitiveTerms(trimmedDoc)]);
       return ok({
         suggestions: verified,
         source: 'on_device_ai',
@@ -1083,7 +1311,7 @@ export async function suggestSemanticRedactionsOnDevice(
 
   onProgress?.({
     phase: 'validating',
-    detail: 'Running fast local entity scan across full document (0 B cloud)…',
+    detail: 'Running fast local entity value scan across full document (0 B cloud)…',
   });
   return ok({
     suggestions: filterValid(extractHeuristicSensitiveTerms(trimmedDoc)),

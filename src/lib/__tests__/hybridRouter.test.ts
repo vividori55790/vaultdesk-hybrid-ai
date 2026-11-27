@@ -262,19 +262,26 @@ describe('hybridRouter', () => {
     expect(mockDestroy).toHaveBeenCalled();
   });
 
-  it('suggests verbatim semantic redactions via on-device LLM while filtering out hallucinated terms', async () => {
+  it('suggests verbatim concrete VALUES via on-device LLM while filtering out field labels, data types & hallucinations', async () => {
     Reflect.set(globalThis, 'LanguageModel', {
       availability: vi.fn().mockResolvedValue('available'),
       create: vi.fn().mockResolvedValue({
         prompt: vi.fn().mockResolvedValue(
-          'Project Borealis | Internal codename\nApex Meridian LLC | Company name\nHallucinated Fake Corp | Not in doc',
+          [
+            'Client | Field label should be rejected',
+            'Organization | Data type should be rejected',
+            'Reference | Key before colon should be rejected',
+            'Vendor: Apex Meridian LLC | ORG',
+            'Project Borealis | PROJECT',
+            'Hallucinated Fake Corp | Not in doc',
+          ].join('\n'),
         ),
         destroy: vi.fn(),
       }),
     });
 
     const res = await suggestSemanticRedactionsOnDevice(
-      'Work on Project Borealis for Apex Meridian LLC under [PERSON_1].',
+      'Client: Apex Meridian LLC\nReference: Summit-2026-Q4\nWork on Project Borealis for Apex Meridian LLC under [PERSON_1].',
       [],
     );
     expect(res.ok).toBe(true);
@@ -283,6 +290,10 @@ describe('hybridRouter', () => {
       const terms = res.data.suggestions.map((s) => s.term);
       expect(terms).toContain('Project Borealis');
       expect(terms).toContain('Apex Meridian LLC');
+      expect(terms).toContain('Summit-2026-Q4');
+      expect(terms).not.toContain('Client');
+      expect(terms).not.toContain('Organization');
+      expect(terms).not.toContain('Reference');
       expect(terms).not.toContain('Hallucinated Fake Corp');
     }
   });

@@ -84,18 +84,40 @@ function countPhraseOccurrences(haystack: string, needle: string): number {
   return count;
 }
 
-const LABEL_OPTIONS: ReadonlyArray<{
-  readonly category: PiiCategory;
-  readonly label: string;
-  readonly badge: string;
-}> = [
-  { category: 'PERSON', label: 'Person', badge: '[PERSON]' },
-  { category: 'ORG', label: 'Org / Co.', badge: '[ORG]' },
-  { category: 'PROJECT', label: 'Project', badge: '[PROJECT]' },
-  { category: 'ADDRESS', label: 'Address', badge: '[ADDRESS]' },
-  { category: 'ID', label: 'ID / Ref', badge: '[ID]' },
-  { category: 'CUSTOM', label: 'Custom', badge: '[CUSTOM]' },
-];
+function snapSelectionToWordBoundaries(selection: Selection): string {
+  if (selection.rangeCount === 0) {
+    return selection.toString().replace(/\s+/g, ' ').trim();
+  }
+  const range = selection.getRangeAt(0);
+  const startNode = range.startContainer;
+  const endNode = range.endContainer;
+  const isWordChar = (ch: string | undefined): boolean =>
+    ch !== undefined && /[\p{L}\p{N}_.-]/u.test(ch);
+
+  if (
+    startNode.nodeType === Node.TEXT_NODE &&
+    endNode.nodeType === Node.TEXT_NODE &&
+    startNode === endNode &&
+    typeof startNode.textContent === 'string'
+  ) {
+    const content = startNode.textContent;
+    let start = range.startOffset;
+    let end = range.endOffset;
+    while (start > 0 && isWordChar(content[start - 1])) {
+      start -= 1;
+    }
+    while (end < content.length && isWordChar(content[end])) {
+      end += 1;
+    }
+    return content.slice(start, end).replace(/^[.,;:!?"'()]+|[.,;:!?"'()]+$/g, '').trim();
+  }
+
+  return selection
+    .toString()
+    .replace(/\s+/g, ' ')
+    .replace(/^[.,;:!?"'()]+|[.,;:!?"'()]+$/g, '')
+    .trim();
+}
 
 function inferCategoryFromReason(reason: string): PiiCategory {
   const lower = reason.toLowerCase();
@@ -137,11 +159,11 @@ export interface FirewallPaneProps {
 export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
   const [viewMode, setViewMode] = useState<'diff' | 'split' | 'json'>('diff');
   const [maskedOnlyLines, setMaskedOnlyLines] = useState(false);
+  const [tapWordPickMode, setTapWordPickMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showAllTokens, setShowAllTokens] = useState(false);
   const [customInput, setCustomInput] = useState('');
-  const [customCategory, setCustomCategory] = useState<PiiCategory>('CUSTOM');
-  const [selectedPhrase, setSelectedPhrase] = useState<string | null>(null);
+  const [stagedTerms, setStagedTerms] = useState<string[]>([]);
   const inspectorRef = useRef<HTMLDivElement | null>(null);
 
   const sanitizedLines = useMemo(
@@ -189,11 +211,6 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
     [rawLines, sanitizedLines, maskedOnlyLines, normalizedSearch],
   );
 
-  const selectedOccurrenceCount = useMemo(
-    () => (selectedPhrase ? countPhraseOccurrences(props.session.rawText, selectedPhrase) : 0),
-    [props.session.rawText, selectedPhrase],
-  );
-
   const activeCategorySummary = useMemo(
     () =>
       (Object.entries(props.session.sanitizedPayload.categories) as Array<[PiiCategory, number]>)
@@ -206,12 +223,31 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
     : props.session.entries.slice(0, 18);
   const hiddenEntryCount = Math.max(0, props.session.entries.length - visibleEntries.length);
 
+  const stagePhraseForBatch = (phrase: string): void => {
+    const clean = phrase.replace(/^[.,;:!?"'()]+|[.,;:!?"'()]+$/g, '').trim();
+    if (
+      clean.length < 2 ||
+      clean.length > 100 ||
+      /^\[[A-Z0-9_~-]+\]$/.test(clean) ||
+      clean === 'Unmask'
+    ) {
+      return;
+    }
+    const lower = clean.toLowerCase();
+    const alreadyActive = props.manualRules.some((r) => r.term.toLowerCase() === lower);
+    if (alreadyActive) return;
+    playRedactionClick(true);
+    setStagedTerms((prev) =>
+      prev.some((existing) => existing.toLowerCase() === lower) ? prev : [...prev, clean],
+    );
+  };
+
   const handleAddSubmit = (event: FormEvent): void => {
     event.preventDefault();
     const trimmed = customInput.trim();
     if (trimmed.length >= 2) {
       playRedactionClick(true);
-      props.onAddManualTerm(trimmed, customCategory);
+      props.onAddManualTerm(trimmed, 'CUSTOM');
       setCustomInput('');
     }
   };
@@ -233,26 +269,52 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
     ) {
       return;
     }
-    const text = sel.toString().replace(/\s+/g, ' ').trim();
-    if (
-      text.length < 2 ||
-      text.length > 120 ||
-      /^\[[A-Z0-9_]+\]$/.test(text) ||
-      text === 'Unmask'
-    ) {
-      return;
+    const snapped = snapSelectionToWordBoundaries(sel);
+    if (snapped.length >= 2) {
+      stagePhraseForBatch(snapped);
+      sel.removeAllRanges();
     }
-    setSelectedPhrase(text);
   };
 
-  const handleApplySelectedLabel = (category: PiiCategory): void => {
-    if (!selectedPhrase) return;
+  const handleApplyStagedBatch = (): void => {
+    if (stagedTerms.length === 0) return;
     playRedactionClick(true);
-    props.onAddManualTerm(selectedPhrase, category);
-    setSelectedPhrase(null);
-    if (typeof window !== 'undefined') {
-      window.getSelection()?.removeAllRanges();
+    for (const term of stagedTerms) {
+      props.onAddManualTerm(term, 'CUSTOM');
     }
+    setStagedTerms([]);
+  };
+
+  const renderPlainSegment = (text: string, keyPrefix: string): React.JSX.Element => {
+    if (!tapWordPickMode) {
+      return <span key={keyPrefix}>{text}</span>;
+    }
+    const parts = text.split(/(\s+)/);
+    return (
+      <span key={keyPrefix}>
+        {parts.map((part, i) => {
+          const clean = part.replace(/^[.,;:!?"'()]+|[.,;:!?"'()]+$/g, '').trim();
+          if (clean.length < 2 || /^\s+$/.test(part)) {
+            return <span key={`${keyPrefix}-w-${i}`}>{part}</span>;
+          }
+          const isStaged = stagedTerms.some((t) => t.toLowerCase() === clean.toLowerCase());
+          return (
+            <button
+              key={`${keyPrefix}-w-${i}`}
+              type="button"
+              onClick={() => stagePhraseForBatch(clean)}
+              className={`inline cursor-pointer rounded px-0.5 text-left transition-colors ${
+                isStaged
+                  ? 'bg-[#FEF3C7] font-semibold text-[#92400E] ring-1 ring-[#F59E0B]/50'
+                  : 'hover:bg-[#D1FAE5] hover:text-[#065F46]'
+              }`}
+            >
+              {part}
+            </button>
+          );
+        })}
+      </span>
+    );
   };
 
   const canEscalate =
@@ -395,31 +457,16 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
             type="text"
             value={customInput}
             onChange={(e) => setCustomInput(e.target.value)}
-            placeholder="Type word or highlight text below to mask…"
+            placeholder="Type word or highlight/tap words below to batch-mask as [CUSTOM]…"
             className="h-9 min-w-0 flex-1 rounded-lg border border-[#D4CFC4] bg-[#FAFAF7] px-3 text-xs text-[#14161B] placeholder:text-[#6B707D] transition-colors duration-200 ease-editorial focus:border-[#059669] focus:bg-[#FFFFFF]"
           />
-          <label htmlFor="manual-redact-label" className="sr-only">
-            Mask label category
-          </label>
-          <select
-            id="manual-redact-label"
-            value={customCategory}
-            onChange={(e) => setCustomCategory(e.target.value as PiiCategory)}
-            className="h-9 rounded-lg border border-[#D4CFC4] bg-[#F7F5F0] px-2 text-xs font-semibold text-[#14161B] focus:border-[#059669] focus:bg-[#FFFFFF]"
-          >
-            {LABEL_OPTIONS.map((opt) => (
-              <option key={opt.category} value={opt.category}>
-                {opt.badge}
-              </option>
-            ))}
-          </select>
           <button
             type="submit"
             disabled={customInput.trim().length < 2}
             className="inline-flex h-9 items-center gap-1 rounded-lg border border-[#059669]/40 bg-[#ECFDF5] px-3 text-xs font-semibold text-[#065F46] transition-colors duration-200 ease-editorial hover:bg-[#D1FAE5] disabled:opacity-45"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            Mask
+            Mask [CUSTOM]
           </button>
           <button
             type="button"
@@ -573,6 +620,9 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
                     <Plus className="h-3 w-3 text-[#0284C7]" aria-hidden="true" />
                     <span>{item.term}</span>
                     <span className="font-mono text-[10px] text-[#0369A1]">[{inferred}]</span>
+                    {item.occurrences !== undefined && item.occurrences > 1 && (
+                      <span className="text-[10px] text-[#5A5F6D]">×{item.occurrences}</span>
+                    )}
                   </button>
                 );
               })}
@@ -685,6 +735,24 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
 
             <button
               type="button"
+              aria-pressed={tapWordPickMode}
+              onClick={() => {
+                playRedactionClick(!tapWordPickMode);
+                setTapWordPickMode((prev) => !prev);
+              }}
+              title="When ON, click any individual word in the document to collect it into your batch queue without dragging"
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-semibold transition-colors ${
+                tapWordPickMode
+                  ? 'border-[#D97706] bg-[#FFFBEB] text-[#92400E] shadow-2xs'
+                  : 'border-[#D4CFC4] bg-[#FFFFFF] text-[#4B505C] hover:border-[#D97706]/60 hover:text-[#92400E]'
+              }`}
+            >
+              <Highlighter className="h-3 w-3" aria-hidden="true" />
+              <span>Tap-Word Pick: {tapWordPickMode ? 'ON' : 'OFF'}</span>
+            </button>
+
+            <button
+              type="button"
               aria-pressed={props.deSpecificityShield}
               onClick={() => {
                 playRedactionClick(!props.deSpecificityShield);
@@ -722,40 +790,64 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
         </div>
       )}
 
-      {/* Pinned Drag-Select Label Picker Bar (Always stays visible above scroll area, even on page 15!) */}
-      {selectedPhrase !== null ? (
+      {/* Staged Manual Batch Queue (Collect multiple words by drag-snap or tap, then apply ALL as [CUSTOM] at once!) */}
+      {stagedTerms.length > 0 ? (
         <div
           role="region"
-          aria-label="Assign redaction label to selected text"
-          className="dossier-enter mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#059669] bg-[#ECFDF5] px-3 py-2 shadow-xs"
+          aria-label="Staged custom redaction batch"
+          className="dossier-enter mt-2.5 rounded-xl border border-[#F59E0B]/60 bg-[#FFFBEB] p-2.5 shadow-xs"
         >
-          <div className="flex min-w-0 items-center gap-2 text-xs">
-            <Highlighter className="h-3.5 w-3.5 shrink-0 text-[#059669]" aria-hidden="true" />
-            <span className="truncate font-semibold text-[#065F46]">
-              Label &ldquo;{selectedPhrase}&rdquo;
-              {selectedOccurrenceCount > 1 ? ` (all ${selectedOccurrenceCount}× in doc)` : ''} as:
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#92400E]">
+              <Highlighter className="h-3.5 w-3.5 text-[#D97706]" aria-hidden="true" />
+              <span>
+                Collected {stagedTerms.length} term(s) — apply all at once as{' '}
+                <code className="rounded bg-[#FFFFFF] px-1 font-mono text-[10px]">[CUSTOM]</code>
+              </span>
             </span>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleApplyStagedBatch}
+                className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#18181B] px-3 text-[11px] font-semibold text-[#FFFFFF] transition-colors hover:bg-[#047857]"
+              >
+                <Check className="h-3 w-3" aria-hidden="true" />
+                <span>Mask All ({stagedTerms.length}) as [CUSTOM]</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStagedTerms([])}
+                className="inline-flex h-7 items-center rounded-lg border border-[#FDE68A] bg-[#FFFFFF] px-2 text-[11px] font-semibold text-[#92400E] hover:bg-[#FEF3C7]"
+              >
+                Clear
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {LABEL_OPTIONS.map((opt) => (
-              <button
-                key={`sel-${opt.category}`}
-                type="button"
-                onClick={() => handleApplySelectedLabel(opt.category)}
-                className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#18181B] bg-[#18181B] px-2 font-mono text-[10px] font-semibold text-[#FFFFFF] transition-colors hover:border-[#047857] hover:bg-[#047857]"
-              >
-                {opt.label}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setSelectedPhrase(null)}
-              aria-label="Cancel text selection label picker"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#A7F3D0] bg-[#FFFFFF] text-[#065F46] hover:bg-[#D1FAE5]"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+          <div className="flex flex-wrap gap-1.5">
+            {stagedTerms.map((term) => {
+              const count = countPhraseOccurrences(props.session.rawText, term);
+              return (
+                <span
+                  key={`staged-${term}`}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/45 bg-[#FFFFFF] px-2.5 py-0.5 text-[11px] font-semibold text-[#14161B]"
+                >
+                  <span>{term}</span>
+                  {count > 1 && <span className="font-mono text-[10px] text-[#B45309]">×{count}</span>}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setStagedTerms((prev) => prev.filter((existing) => existing !== term))
+                    }
+                    aria-label={`Remove ${term} from staged batch`}
+                    className="rounded-full p-0.5 text-[#5A5F6D] hover:bg-[#FEF3C7] hover:text-[#92400E]"
+                  >
+                    <X className="h-2.5 w-2.5" aria-hidden="true" />
+                  </button>
+                </span>
+              );
+            })}
           </div>
         </div>
       ) : (
@@ -764,8 +856,9 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
           <p className="mt-2 flex items-center gap-1.5 text-[11px] text-[#5A5F6D]">
             <Highlighter className="h-3 w-3 text-[#059669]" aria-hidden="true" />
             <span>
-              <strong>Drag-select any word or phrase below</strong> to mask all occurrences with a
-              chosen label · Click any black bar to unmask.
+              <strong>Drag-select</strong> (auto word-snaps) or turn on{' '}
+              <strong>Tap-Word Pick</strong> to collect multiple words and batch-mask as{' '}
+              <code>[CUSTOM]</code> · Click any black bar to unmask.
             </span>
           </p>
         )
@@ -807,7 +900,7 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
                               `${seg.token ?? 'tok'}-${line.lineNumber}-${idx}`,
                             )
                           ) : (
-                            <span key={`plain-${line.lineNumber}-${idx}`}>{seg.text}</span>
+                            renderPlainSegment(seg.text, `plain-${line.lineNumber}-${idx}`)
                           ),
                         )}
                   </div>
@@ -865,7 +958,7 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
                               `san-${seg.token ?? 'tok'}-${line.lineNumber}-${idx}`,
                             )
                           ) : (
-                            <span key={`san-p-${line.lineNumber}-${idx}`}>{seg.text}</span>
+                            renderPlainSegment(seg.text, `san-p-${line.lineNumber}-${idx}`)
                           ),
                         )}
                   </div>
