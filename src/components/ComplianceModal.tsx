@@ -107,6 +107,12 @@ export function ComplianceModal(props: ComplianceModalProps): React.JSX.Element 
                   3. Honest Boundaries &amp; Non-Advice Disclaimer
                 </h3>
                 <p className="mt-1 text-xs text-[#14161B]">{HONEST_BOUNDARY_NOTICE}</p>
+                <p className="mt-1.5 text-xs text-[#3F4450]">
+                  <strong>On-Device Language Support:</strong> Supported languages vary depending on
+                  your browser&apos;s installed local LLM (e.g., Chrome Gemini Nano vs. Gemma 4).
+                  For broader multilingual accuracy, review masked text in Step 2 and run Cloud Deep
+                  Audit.
+                </p>
                 <p className="mt-2 text-xs font-semibold text-[#92400E]">{NON_ADVICE_DISCLAIMER}</p>
               </div>
             </div>

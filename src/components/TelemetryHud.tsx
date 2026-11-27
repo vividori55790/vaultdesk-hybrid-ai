@@ -385,7 +385,8 @@ export function TelemetryHud(props: TelemetryHudProps): React.JSX.Element {
             <p className="text-[11px] leading-relaxed text-[#5A5F6D]">
               Chrome blocks direct <code>chrome://</code> links from web pages — click any button
               below to copy its exact URL, then paste into a new tab (<code>Ctrl+T</code> →{' '}
-              <code>Ctrl+V</code>) and relaunch Chrome:
+              <code>Ctrl+V</code>) and relaunch Chrome. <em>Supported languages vary by installed
+              on-device model (Gemini Nano vs. Gemma 4).</em>
             </p>
 
             <div className="grid grid-cols-1 gap-1.5">

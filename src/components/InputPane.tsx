@@ -580,6 +580,10 @@ export function InputPane(props: InputPaneProps): React.JSX.Element {
                 </button>
               </div>
             )}
+            <p className="mt-2 text-[11px] text-[#5A5F6D]">
+              Supported languages vary by your browser&apos;s installed on-device local LLM; use
+              Cloud AI (via Step 2 Firewall) for broader multilingual coverage.
+            </p>
           </div>
         </div>
       )}
