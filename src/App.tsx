@@ -878,15 +878,18 @@ function VaultDeskWorkbench(): React.JSX.Element {
           >
             <div className="mx-auto w-full max-w-[1360px]">
               <div className="text-center">
-                <h2 className="font-editorial text-3xl font-semibold tracking-tight text-[#14161B] sm:text-5xl lg:text-[52px] lg:leading-[1.12]">
-                  Send Your{' '}
-                  <span
-                    key={heroDomain}
-                    className="dossier-enter inline-block border-b-2 border-[#059669]/45 pb-0.5 italic text-[#047857]"
-                  >
-                    {heroDomain}
-                  </span>{' '}
-                  to AI — without leaking private data.
+                <h2 className="font-editorial text-2xl font-semibold tracking-tight text-[#14161B] sm:text-4xl lg:text-[48px] lg:leading-[1.15]">
+                  <span className="block sm:whitespace-nowrap">
+                    Send Your{' '}
+                    <span
+                      key={heroDomain}
+                      className="dossier-enter inline-block border-b-2 border-[#059669]/45 pb-0.5 italic text-[#047857]"
+                    >
+                      {heroDomain}
+                    </span>{' '}
+                    to AI
+                  </span>
+                  <span className="mt-1 block text-[#3F4450]">without leaking private data.</span>
                 </h2>
               </div>
 
