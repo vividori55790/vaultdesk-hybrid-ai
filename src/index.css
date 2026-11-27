@@ -2,17 +2,27 @@
 
 @layer base {
   :root {
-    color-scheme: dark;
+    color-scheme: light;
+    --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: #090b10;
-    background-image: radial-gradient(ellipse 80% 50% at 50% -15%, rgba(16, 185, 129, 0.08), transparent);
-    color: #f4f6fa;
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background-color: #F7F5F0;
+    background-image:
+      radial-gradient(ellipse 85% 45% at 50% -12%, rgba(5, 150, 105, 0.055), transparent),
+      linear-gradient(180deg, rgba(255, 255, 255, 0.35) 0%, rgba(247, 245, 240, 0) 280px);
+    color: #14161B;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
 
   button:focus-visible,
@@ -20,8 +30,214 @@
   textarea:focus-visible,
   select:focus-visible,
   a:focus-visible {
-    outline: 2px solid #34d399;
+    outline: 2px solid #047857;
     outline-offset: 2px;
+  }
+
+  /* Custom Swiss Editorial Scrollbars (Warm Archival Stone — zero clunky OS arrows) */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #C9C2B5 transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: #D2CBC0;
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+    transition: background-color 180ms ease;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: #A79E90;
+  }
+
+  *::-webkit-scrollbar-thumb:active {
+    background-color: #059669;
+  }
+
+  *::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
+@keyframes dossier-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modal-backdrop-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes boundary-seal-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(5, 150, 105, 0.28);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(5, 150, 105, 0);
+  }
+}
+
+@keyframes ink-wipe {
+  0% {
+    opacity: 0.45;
+    transform: scaleX(0.72);
+    transform-origin: left center;
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1);
+    transform-origin: left center;
+  }
+}
+
+@keyframes led-beacon {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(5, 150, 105, 0.55);
+  }
+  50% {
+    opacity: 0.85;
+    box-shadow: 0 0 0 5px rgba(5, 150, 105, 0);
+  }
+}
+
+@keyframes hero-scan-sweep {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(480%);
+    opacity: 0;
+  }
+}
+
+@keyframes card-stack-lock {
+  0% {
+    opacity: 0;
+    transform: translate3d(20px, -14px, 36px) rotateZ(3deg) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(8px, 10px, 0) rotateZ(0deg) scale(1);
+  }
+}
+
+@keyframes headline-glide {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@layer utilities {
+  .font-editorial {
+    font-family: "Fraunces", Georgia, "Times New Roman", serif;
+    font-optical-sizing: auto;
+    font-variation-settings: "SOFT" 75, "WONK" 1;
+  }
+
+  .ease-editorial {
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .dossier-enter {
+    animation: dossier-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .dossier-modal-backdrop {
+    animation: modal-backdrop-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .dossier-modal-panel {
+    animation: dossier-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .redaction-bar {
+    transition:
+      background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .boundary-seal-pulse {
+    animation: boundary-seal-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+
+  .ink-wipe {
+    animation: ink-wipe 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .led-beacon {
+    animation: led-beacon 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+
+  .hero-scan-beam {
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    height: 36px;
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      rgba(5, 150, 105, 0.18) 55%,
+      rgba(5, 150, 105, 0.36) 95%,
+      transparent
+    );
+    border-bottom: 2px solid #059669;
+    pointer-events: none;
+    animation: hero-scan-sweep 1.25s cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
+  }
+
+  .hero-3d-stage {
+    perspective: 1100px;
+  }
+
+  .hero-card-stack-front {
+    animation: card-stack-lock 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .headline-glide {
+    animation: headline-glide 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 }
 

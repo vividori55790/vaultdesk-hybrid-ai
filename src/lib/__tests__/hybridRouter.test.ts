@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InferenceMode, InferenceSource, getGenerativeModel } from 'firebase/ai';
 import { type FirebaseRuntime } from '../firebaseClient';
-import { runCloudEscalation, runLocalTriage } from '../hybridRouter';
+import {
+  runCloudEscalation,
+  runLocalTriage,
+  suggestSemanticRedactionsOnDevice,
+} from '../hybridRouter';
 import { buildFirewallSession } from '../piiFirewall';
 import { DEFAULT_REMOTE_CONFIG, NON_ADVICE_DISCLAIMER, type ValidatedImageArtifact } from '../schemas';
 
@@ -210,6 +214,112 @@ describe('hybridRouter', () => {
       expect.anything(),
       expect.objectContaining({ mode: InferenceMode.ONLY_ON_DEVICE }),
     );
+  });
+
+  it('streams on-device LanguageModel output, breaks runaway repetition loops, and returns AI-Generated ON_DEVICE', async () => {
+    const mockDestroy = vi.fn();
+    Reflect.set(globalThis, 'LanguageModel', {
+      availability: vi.fn().mockResolvedValue('available'),
+      create: vi.fn().mockResolvedValue({
+        prompt: vi.fn(),
+        promptStreaming: vi.fn().mockImplementation(() => {
+          async function* fakeStream(): AsyncGenerator<string> {
+            yield 'Type: Consulting Agreement\nUrgency: high\n';
+            yield 'Summary: Redacted contract for [PERSON_1] contains unlimited liability.\n';
+            yield 'Observations:\n- Unlimited indemnity flagged\n- Net-90 payment terms\n';
+            yield 'Next: Negotiate liability cap.\n';
+            // Simulate Gemma 4 low-tier runaway repetition loop
+            yield 'I greetings! I greetings! I greetings! I greetings!';
+          }
+          return fakeStream();
+        }),
+        destroy: mockDestroy,
+      }),
+    });
+
+    const phases: string[] = [];
+    const session = buildFirewallSession('Client: Maya Lin\nEmail: maya@acme.com');
+    const result = await runLocalTriage({
+      runtime: createMockRuntime(false),
+      session,
+      image: null,
+      allowCloudFallback: false,
+      remoteConfig: DEFAULT_REMOTE_CONFIG,
+      onProgress: (ev) => phases.push(ev.phase),
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.inferenceSource).toBe('on_device');
+      expect(result.data.aiGenerated).toBe(true);
+      expect(result.data.output.documentType).toBe('Consulting Agreement');
+      expect(result.data.output.urgency).toBe('high');
+      expect(result.data.output.summary).not.toContain('I greetings! I greetings!');
+    }
+    expect(phases).toContain('loading_gpu');
+    expect(phases).toContain('prefill');
+    expect(phases).toContain('generating');
+    expect(mockDestroy).toHaveBeenCalled();
+  });
+
+  it('suggests verbatim concrete VALUES via on-device LLM while filtering out field labels, data types & hallucinations', async () => {
+    Reflect.set(globalThis, 'LanguageModel', {
+      availability: vi.fn().mockResolvedValue('available'),
+      create: vi.fn().mockResolvedValue({
+        prompt: vi.fn().mockResolvedValue(
+          [
+            'Client | Field label should be rejected',
+            'Organization | Data type should be rejected',
+            'Reference | Key before colon should be rejected',
+            'Vendor: Apex Meridian LLC | ORG',
+            'Project Borealis | PROJECT',
+            'Hallucinated Fake Corp | Not in doc',
+          ].join('\n'),
+        ),
+        destroy: vi.fn(),
+      }),
+    });
+
+    const res = await suggestSemanticRedactionsOnDevice(
+      'Client: Apex Meridian LLC\nReference: Summit-2026-Q4\nWork on Project Borealis for Apex Meridian LLC under [PERSON_1].',
+      [],
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.data.source).toBe('on_device_ai');
+      const terms = res.data.suggestions.map((s) => s.term);
+      expect(terms).toContain('Project Borealis');
+      expect(terms).toContain('Apex Meridian LLC');
+      expect(terms).toContain('Summit-2026-Q4');
+      expect(terms).not.toContain('Client');
+      expect(terms).not.toContain('Organization');
+      expect(terms).not.toContain('Reference');
+      expect(terms).not.toContain('Hallucinated Fake Corp');
+    }
+  });
+
+  it('reports an explicit user-facing notice when the on-device local LLM rejects an unsupported language', async () => {
+    Reflect.set(globalThis, 'LanguageModel', {
+      availability: vi.fn().mockResolvedValue('available'),
+      create: vi.fn().mockResolvedValue({
+        prompt: vi
+          .fn()
+          .mockRejectedValue(
+            new Error('NotSupportedError: The model attempted to output text in an untested language.'),
+          ),
+        destroy: vi.fn(),
+      }),
+    });
+
+    const res = await suggestSemanticRedactionsOnDevice(
+      '계약 당사자: 삼성메디컬병원 및 프로젝트 보레알리스 관련 기밀 문서입니다.',
+      [],
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.data.source).toBe('local_heuristic');
+      expect(res.data.notice).toMatch(/rejected this document's language/i);
+    }
   });
 
   it('rejects empty sanitized payload before invoking Cloud Escalation', async () => {
