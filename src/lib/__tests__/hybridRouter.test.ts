@@ -212,6 +212,52 @@ describe('hybridRouter', () => {
     );
   });
 
+  it('streams on-device LanguageModel output, breaks runaway repetition loops, and returns AI-Generated ON_DEVICE', async () => {
+    const mockDestroy = vi.fn();
+    Reflect.set(globalThis, 'LanguageModel', {
+      availability: vi.fn().mockResolvedValue('available'),
+      create: vi.fn().mockResolvedValue({
+        prompt: vi.fn(),
+        promptStreaming: vi.fn().mockImplementation(() => {
+          async function* fakeStream(): AsyncGenerator<string> {
+            yield 'Type: Consulting Agreement\nUrgency: high\n';
+            yield 'Summary: Redacted contract for [PERSON_1] contains unlimited liability.\n';
+            yield 'Observations:\n- Unlimited indemnity flagged\n- Net-90 payment terms\n';
+            yield 'Next: Negotiate liability cap.\n';
+            // Simulate Gemma 4 low-tier runaway repetition loop
+            yield 'I greetings! I greetings! I greetings! I greetings!';
+          }
+          return fakeStream();
+        }),
+        destroy: mockDestroy,
+      }),
+    });
+
+    const phases: string[] = [];
+    const session = buildFirewallSession('Client: Maya Lin\nEmail: maya@acme.com');
+    const result = await runLocalTriage({
+      runtime: createMockRuntime(false),
+      session,
+      image: null,
+      allowCloudFallback: false,
+      remoteConfig: DEFAULT_REMOTE_CONFIG,
+      onProgress: (ev) => phases.push(ev.phase),
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.inferenceSource).toBe('on_device');
+      expect(result.data.aiGenerated).toBe(true);
+      expect(result.data.output.documentType).toBe('Consulting Agreement');
+      expect(result.data.output.urgency).toBe('high');
+      expect(result.data.output.summary).not.toContain('I greetings! I greetings!');
+    }
+    expect(phases).toContain('loading_gpu');
+    expect(phases).toContain('prefill');
+    expect(phases).toContain('generating');
+    expect(mockDestroy).toHaveBeenCalled();
+  });
+
   it('rejects empty sanitized payload before invoking Cloud Escalation', async () => {
     const emptySession = buildFirewallSession('   ');
     const result = await runCloudEscalation({

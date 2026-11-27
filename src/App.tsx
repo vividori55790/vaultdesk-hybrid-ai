@@ -141,6 +141,9 @@ function VaultDeskWorkbench(): React.JSX.Element {
 
   const [isRunningLocalTriage, setIsRunningLocalTriage] = useState(false);
   const [isRunningCloudEscalation, setIsRunningCloudEscalation] = useState(false);
+  const [livePhaseDetail, setLivePhaseDetail] = useState('');
+  const [liveStreamText, setLiveStreamText] = useState('');
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [localTriage, setLocalTriage] = useState<LocalTriageResult | null>(null);
   const [cloudAudit, setCloudAudit] = useState<CloudEscalationResult | null>(null);
   const [traceSteps, setTraceSteps] = useState<readonly ExecutionTraceStep[]>([]);
@@ -153,6 +156,18 @@ function VaultDeskWorkbench(): React.JSX.Element {
   const [sessionVersion, setSessionVersion] = useState(0);
 
   const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!isRunningLocalTriage && !isRunningCloudEscalation) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const started = performance.now();
+    const id = window.setInterval(() => {
+      setElapsedSeconds((performance.now() - started) / 1000);
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [isRunningLocalTriage, isRunningCloudEscalation]);
 
   useEffect(() => {
     const handleOnline = (): void => setIsOnline(true);
@@ -423,16 +438,20 @@ function VaultDeskWorkbench(): React.JSX.Element {
     abortRef.current = controller;
 
     setActiveError(null);
+    setLiveStreamText('');
+    setLivePhaseDetail('Probing Chrome Built-in AI (Gemma 4 / Nano)…');
     setIsRunningLocalTriage(true);
+    setActiveStep('audit');
+    const maskedCount = firewallSession.sanitizedPayload.redactionCount;
     setTraceSteps([
       {
         label: '1. Local PII Firewall',
-        detail: `Masked ${firewallSession.sanitizedPayload.redactionCount} sensitive item(s) · 0 B raw PII / 0 B image sent.`,
+        detail: `Masked ${maskedCount} sensitive item(s) · 0 B raw PII / 0 B image sent.`,
         status: 'done',
       },
       {
-        label: '2. Probing Chrome Gemini Nano 4',
-        detail: `Checking on-device Prompt API (${nanoState})…`,
+        label: '2. On-Device GPU Model',
+        detail: `Checking Chrome Built-in AI (${nanoState})…`,
         status: 'active',
       },
     ]);
@@ -445,6 +464,35 @@ function VaultDeskWorkbench(): React.JSX.Element {
         allowCloudFallback,
         remoteConfig: runtime.remoteValues,
         signal: controller.signal,
+        onProgress: (ev) => {
+          if (controller.signal.aborted) return;
+          setLivePhaseDetail(ev.detail);
+          if (ev.streamedText !== undefined) {
+            setLiveStreamText(ev.streamedText);
+          }
+          const stageLabel =
+            ev.phase === 'loading_gpu'
+              ? '2. Loading GPU Model'
+              : ev.phase === 'prefill'
+                ? '3. Prompt Prefill (KV Cache)'
+                : ev.phase === 'generating'
+                  ? '4. Live GPU Token Generation'
+                  : ev.phase === 'validating'
+                    ? '5. Validating Output & 0 B PII'
+                    : '2. Probing Chrome Built-in AI';
+          setTraceSteps([
+            {
+              label: '1. Local PII Firewall',
+              detail: `Masked ${maskedCount} sensitive item(s) · 0 B raw PII / 0 B image sent.`,
+              status: 'done',
+            },
+            {
+              label: stageLabel,
+              detail: ev.detail,
+              status: 'active',
+            },
+          ]);
+        },
       });
 
       if (controller.signal.aborted) {
@@ -659,7 +707,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
                   VaultDesk
                 </h1>
                 <span className="rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#065F46]">
-                  Legal &amp; Financial Dossier
+                  Privacy-First AI Document Studio
                 </span>
               </div>
               <p className="text-xs text-[#4B505C]">
@@ -704,121 +752,248 @@ function VaultDeskWorkbench(): React.JSX.Element {
           </div>
         </header>
 
-        {/* Live 3-Node AI Pipeline Bar */}
-        <TelemetryHud
-          isOnline={isOnline}
-          inferenceSource={latestSource}
-          latencyMs={latestLatency}
-          rawPiiSentBytes={firewallSession.rawPiiSentBytes}
-          imageBytesSentToCloud={0}
-          redactionCount={firewallSession.sanitizedPayload.redactionCount}
-          appCheckStatus={runtime.appCheckStatus}
-          remoteConfigStatus={runtime.remoteConfigStatus}
-          cloudModelName={runtime.remoteValues.cloudModel}
-          nanoState={nanoState}
-          nanoDownloadPct={nanoDownloadPct}
-          isInitializingNano={isInitializingNano}
-          isRunningLocalTriage={isRunningLocalTriage}
-          isRunningCloudEscalation={isRunningCloudEscalation}
-          onInitializeNano={handleInitializeNano}
-          tokenBudget={tokenBudget}
-        />
-
-        {/* Guided First-Time Quick-Start Sheet */}
+        {/* Guided First-Time Homepage (Value Prop & Visual Proof FIRST, Technical Pipeline Below) */}
         {showQuickStart ? (
-          <section
-            aria-label="Quick start"
-            className="dossier-enter rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-6 shadow-[0_2px_6px_rgba(20,22,27,0.04)] sm:p-10"
-          >
-            <div className="mx-auto max-w-4xl">
-              <div className="text-center">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#065F46]">
-                  3-Step Privacy-First Dossier Workflow
-                </span>
-                <h2 className="mt-3.5 text-2xl font-bold tracking-tight text-[#14161B] sm:text-3xl">
-                  Analyze sensitive documents with AI — without leaking private data.
-                </h2>
-                <p className="mx-auto mt-2.5 max-w-2xl text-sm leading-relaxed text-[#4B505C]">
-                  Pick a synthetic demo dossier below (or paste your own). VaultDesk redacts
-                  personal identifiers locally in your browser, triages on-device via Chrome Gemini
-                  Nano, and only sends human-approved masked text to Cloud Gemini.
-                </p>
-              </div>
+          <>
+            <section
+              aria-label="Quick start"
+              className="dossier-enter rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-6 shadow-[0_2px_6px_rgba(20,22,27,0.04)] sm:p-9"
+            >
+              <div className="mx-auto max-w-5xl">
+                <div className="text-center">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#065F46]">
+                    Zero-Leak Hybrid AI · Runs Right in Your Browser
+                  </span>
+                  <h2 className="mt-3 text-2xl font-bold tracking-tight text-[#14161B] sm:text-3xl">
+                    Analyze sensitive documents with AI — without leaking private data.
+                  </h2>
+                  <p className="mx-auto mt-2 max-w-2xl text-sm leading-relaxed text-[#4B505C]">
+                    Normally, pasting contracts, medical notes, or statements into AI chats exposes
+                    your real name, email, SSN, and card numbers to external servers.{' '}
+                    <strong className="text-[#14161B]">
+                      VaultDesk strips personal details locally first, so AI only ever sees safe
+                      placeholders.
+                    </strong>
+                  </p>
+                </div>
 
-              <div className="mt-7 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-                {SYNTHETIC_SAMPLES.map((sample) => (
-                  <button
-                    key={sample.id}
-                    type="button"
-                    onClick={() => handleLoadSample(sample)}
-                    className="group flex flex-col justify-between rounded-2xl border border-[#E2DDD3] bg-[#F7F5F0]/70 p-4 text-left transition-colors duration-200 ease-editorial hover:border-[#059669] hover:bg-[#FFFFFF]"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <FileText
-                          className="h-5 w-5 text-[#059669] transition-transform duration-200 ease-editorial group-hover:scale-105"
-                          aria-hidden="true"
-                        />
-                        <span className="rounded-md border border-[#DDD7CB] bg-[#FFFFFF] px-2 py-0.5 text-[10px] font-semibold text-[#3F4450]">
-                          {sample.badge}
-                        </span>
-                      </div>
-                      <h3 className="mt-3 text-sm font-bold text-[#14161B]">{sample.label}</h3>
-                      <p className="mt-1 text-xs leading-relaxed text-[#4B505C]">
-                        {sample.description}
-                      </p>
-                    </div>
-                    <span className="mt-3.5 inline-flex items-center gap-1 text-xs font-semibold text-[#065F46]">
-                      Open Dossier <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </span>
-                  </button>
-                ))}
-
-                <button
-                  type="button"
-                  onClick={handleLoadSampleReceiptPng}
-                  className="group flex flex-col justify-between rounded-2xl border border-[#E2DDD3] bg-[#F7F5F0]/70 p-4 text-left transition-colors duration-200 ease-editorial hover:border-[#0369A1] hover:bg-[#FFFFFF]"
+                {/* 3-Second Visual Before -> Masked -> AI Insight Proof */}
+                <div
+                  aria-label="How VaultDesk protects your document in 3 steps"
+                  className="mt-6 grid grid-cols-1 items-stretch gap-2.5 rounded-2xl border border-[#E2DDD3] bg-[#F7F5F0] p-3.5 md:grid-cols-[1fr_auto_1fr_auto_1fr]"
                 >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <FileImage
-                        className="h-5 w-5 text-[#0369A1] transition-transform duration-200 ease-editorial group-hover:scale-105"
-                        aria-hidden="true"
-                      />
-                      <span className="rounded-md border border-[#BAE6FD] bg-[#E0F2FE] px-2 py-0.5 text-[10px] font-semibold text-[#075985]">
-                        Multimodal PNG
+                  <div className="rounded-xl border border-[#FECDD3] bg-[#FFFFFF] p-3.5">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#BE123C]">
+                      1. Your Private Doc (Stays on PC)
+                    </span>
+                    <p className="mt-1.5 font-mono text-[11px] leading-relaxed text-[#3F4450]">
+                      Agreement with{' '}
+                      <span className="rounded bg-[#FFE4E6] px-1 font-semibold text-[#9F1239]">
+                        Maya Lin
+                      </span>{' '}
+                      (
+                      <span className="rounded bg-[#FFE4E6] px-1 font-semibold text-[#9F1239]">
+                        maya@acme.com
                       </span>
-                    </div>
-                    <h3 className="mt-3 text-sm font-bold text-[#14161B]">Receipt PNG</h3>
-                    <p className="mt-1 text-xs leading-relaxed text-[#4B505C]">
-                      Synthetic receipt image validated locally by magic bytes — 0 B image ever
-                      uploaded to cloud.
+                      ) — Unlimited liability, Net-90 payment.
                     </p>
                   </div>
-                  <span className="mt-3.5 inline-flex items-center gap-1 text-xs font-semibold text-[#075985]">
-                    Load Image <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </span>
-                </button>
-              </div>
 
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                  <div className="hidden items-center justify-center text-[#9CA3AF] md:flex" aria-hidden="true">
+                    <ArrowRight className="h-4 w-4" />
+                  </div>
+
+                  <div className="rounded-xl border border-[#A7F3D0] bg-[#FFFFFF] p-3.5">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#065F46]">
+                      2. Masked Locally (0 B PII Leaked)
+                    </span>
+                    <p className="mt-1.5 font-mono text-[11px] leading-relaxed text-[#3F4450]">
+                      Agreement with{' '}
+                      <span className="rounded bg-[#18181B] px-1.5 py-0.5 font-semibold text-[#FFFFFF]">
+                        [PERSON_1]
+                      </span>{' '}
+                      (
+                      <span className="rounded bg-[#18181B] px-1.5 py-0.5 font-semibold text-[#FFFFFF]">
+                        [EMAIL_1]
+                      </span>
+                      ) — Unlimited liability, Net-90 payment.
+                    </p>
+                  </div>
+
+                  <div className="hidden items-center justify-center text-[#9CA3AF] md:flex" aria-hidden="true">
+                    <ArrowRight className="h-4 w-4" />
+                  </div>
+
+                  <div className="rounded-xl border border-[#BAE6FD] bg-[#FFFFFF] p-3.5">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#075985]">
+                      3. Safe AI Risk Triage
+                    </span>
+                    <p className="mt-1.5 text-xs font-semibold text-[#14161B]">
+                      High Risk Flagged (Offline or Cloud)
+                    </p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#4B505C]">
+                      “Unlimited liability &amp; 90-day payment delay found — suggest capping
+                      liability at contract value.”
+                    </p>
+                  </div>
+                </div>
+
+                {/* Immediate 1-Click Try Section */}
+                <div className="mt-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#4B505C]">
+                      Try it in 1 click with a synthetic sample
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playPaperSwipe();
+                        setWorkspaceOpen(true);
+                        setActiveStep('document');
+                      }}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#D4CFC4] bg-[#F7F5F0] px-3.5 text-xs font-semibold text-[#14161B] transition-colors duration-200 ease-editorial hover:bg-[#ECE8DF]"
+                    >
+                      <PenLine className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
+                      <span>Paste or Upload Your Own Document</span>
+                    </button>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {SYNTHETIC_SAMPLES.map((sample) => (
+                      <button
+                        key={sample.id}
+                        type="button"
+                        onClick={() => handleLoadSample(sample)}
+                        className="group flex flex-col justify-between rounded-2xl border border-[#E2DDD3] bg-[#F7F5F0]/70 p-4 text-left transition-colors duration-200 ease-editorial hover:border-[#059669] hover:bg-[#FFFFFF]"
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <FileText
+                              className="h-5 w-5 text-[#059669] transition-transform duration-200 ease-editorial group-hover:scale-105"
+                              aria-hidden="true"
+                            />
+                            <span className="rounded-md border border-[#DDD7CB] bg-[#FFFFFF] px-2 py-0.5 text-[10px] font-semibold text-[#3F4450]">
+                              {sample.badge}
+                            </span>
+                          </div>
+                          <h3 className="mt-2.5 text-sm font-bold text-[#14161B]">{sample.label}</h3>
+                          <p className="mt-1 text-xs leading-relaxed text-[#4B505C]">
+                            {sample.description}
+                          </p>
+                        </div>
+                        <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-[#065F46]">
+                          Try Sample <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </span>
+                      </button>
+                    ))}
+
+                    <button
+                      type="button"
+                      onClick={handleLoadSampleReceiptPng}
+                      className="group flex flex-col justify-between rounded-2xl border border-[#E2DDD3] bg-[#F7F5F0]/70 p-4 text-left transition-colors duration-200 ease-editorial hover:border-[#0369A1] hover:bg-[#FFFFFF]"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <FileImage
+                            className="h-5 w-5 text-[#0369A1] transition-transform duration-200 ease-editorial group-hover:scale-105"
+                            aria-hidden="true"
+                          />
+                          <span className="rounded-md border border-[#BAE6FD] bg-[#E0F2FE] px-2 py-0.5 text-[10px] font-semibold text-[#075985]">
+                            Multimodal PNG
+                          </span>
+                        </div>
+                        <h3 className="mt-2.5 text-sm font-bold text-[#14161B]">Receipt PNG</h3>
+                        <p className="mt-1 text-xs leading-relaxed text-[#4B505C]">
+                          Synthetic receipt photo analyzed strictly on-device — 0 B image ever
+                          leaves your browser.
+                        </p>
+                      </div>
+                      <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-[#075985]">
+                        Try Image <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Live AI Engine Status & Setup Panel (Placed cleanly below the hero on landing) */}
+            <TelemetryHud
+              isOnline={isOnline}
+              inferenceSource={latestSource}
+              latencyMs={latestLatency}
+              rawPiiSentBytes={firewallSession.rawPiiSentBytes}
+              imageBytesSentToCloud={0}
+              redactionCount={firewallSession.sanitizedPayload.redactionCount}
+              appCheckStatus={runtime.appCheckStatus}
+              remoteConfigStatus={runtime.remoteConfigStatus}
+              cloudModelName={runtime.remoteValues.cloudModel}
+              nanoState={nanoState}
+              nanoDownloadPct={nanoDownloadPct}
+              isInitializingNano={isInitializingNano}
+              isRunningLocalTriage={isRunningLocalTriage}
+              isRunningCloudEscalation={isRunningCloudEscalation}
+              onInitializeNano={handleInitializeNano}
+              tokenBudget={tokenBudget}
+            />
+          </>
+        ) : (
+          <>
+            {/* Live 3-Node AI Pipeline Bar inside Workspace */}
+            <TelemetryHud
+              isOnline={isOnline}
+              inferenceSource={latestSource}
+              latencyMs={latestLatency}
+              rawPiiSentBytes={firewallSession.rawPiiSentBytes}
+              imageBytesSentToCloud={0}
+              redactionCount={firewallSession.sanitizedPayload.redactionCount}
+              appCheckStatus={runtime.appCheckStatus}
+              remoteConfigStatus={runtime.remoteConfigStatus}
+              cloudModelName={runtime.remoteValues.cloudModel}
+              nanoState={nanoState}
+              nanoDownloadPct={nanoDownloadPct}
+              isInitializingNano={isInitializingNano}
+              isRunningLocalTriage={isRunningLocalTriage}
+              isRunningCloudEscalation={isRunningCloudEscalation}
+              onInitializeNano={handleInitializeNano}
+              tokenBudget={tokenBudget}
+            />
+
+            {/* Unmistakable Live Processing Banner whenever AI is running */}
+            {(isRunningLocalTriage || isRunningCloudEscalation) && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="dossier-enter flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#059669]/40 bg-[#ECFDF5] px-4 py-3 text-xs text-[#065F46] shadow-xs"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#059669]" />
+                  <span>
+                    <strong>
+                      {isRunningCloudEscalation
+                        ? 'Cloud Deep Audit'
+                        : 'On-Device AI Scan'}
+                      {elapsedSeconds > 0 ? ` (${elapsedSeconds.toFixed(1)}s)` : ''}:
+                    </strong>{' '}
+                    {livePhaseDetail ||
+                      (isRunningCloudEscalation
+                        ? 'Sending masked text only to Cloud Gemini…'
+                        : 'Running local privacy scan…')}
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => {
-                    playPaperSwipe();
-                    setWorkspaceOpen(true);
-                    setActiveStep('document');
+                    abortRef.current?.abort();
+                    setIsRunningLocalTriage(false);
+                    setIsRunningCloudEscalation(false);
                   }}
-                  className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#D4CFC4] bg-[#FFFFFF] px-4 text-xs font-semibold text-[#14161B] shadow-xs transition-colors duration-200 ease-editorial hover:bg-[#F7F5F0]"
+                  className="rounded-lg border border-[#059669]/40 bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-semibold text-[#065F46] hover:bg-[#D1FAE5]"
                 >
-                  <PenLine className="h-4 w-4 text-[#059669]" aria-hidden="true" />
-                  <span>Paste or Upload Your Own Document</span>
+                  Cancel
                 </button>
               </div>
-            </div>
-          </section>
-        ) : (
-          <>
+            )}
             {/* Guided 1-Screen-1-Focus Stepper Bar */}
             <nav
               aria-label="Dossier workflow steps"
@@ -935,6 +1110,9 @@ function VaultDeskWorkbench(): React.JSX.Element {
                     activeError={activeError}
                     isRunningLocalTriage={isRunningLocalTriage}
                     isRunningCloudEscalation={isRunningCloudEscalation}
+                    livePhaseDetail={livePhaseDetail}
+                    liveStreamText={liveStreamText}
+                    elapsedSeconds={elapsedSeconds}
                     onCancelInference={() => {
                       abortRef.current?.abort();
                       setIsRunningLocalTriage(false);

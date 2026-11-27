@@ -33,6 +33,9 @@ export interface AuditPaneProps {
   readonly activeError: AppError | null;
   readonly isRunningLocalTriage: boolean;
   readonly isRunningCloudEscalation: boolean;
+  readonly livePhaseDetail?: string;
+  readonly liveStreamText?: string;
+  readonly elapsedSeconds?: number;
   readonly onCancelInference: () => void;
   readonly onDismissError: () => void;
   readonly rehydrateEnabled: boolean;
@@ -216,24 +219,50 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
           <div
             role="status"
             aria-live="polite"
-            className="flex items-center justify-between gap-3 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] p-3.5 text-xs text-[#075985]"
+            className="dossier-enter space-y-2.5 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] p-3.5 text-xs text-[#075985]"
           >
-            <div className="flex items-center gap-2">
-              <Loader2 className="h-4 w-4 animate-spin text-[#0369A1]" aria-hidden="true" />
-              <span className="font-medium">
-                {props.isRunningCloudEscalation
-                  ? 'Running App-Check-protected Cloud Escalation (sanitized text only)...'
-                  : 'Running Local Redact & On-Device Triage...'}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#0369A1]" aria-hidden="true" />
+                <div>
+                  <p className="font-semibold text-[#0C4A6E]">
+                    {props.isRunningCloudEscalation
+                      ? 'Cloud Deep Audit in Progress'
+                      : 'On-Device GPU AI in Progress'}
+                    {props.elapsedSeconds !== undefined && props.elapsedSeconds > 0
+                      ? ` · ${props.elapsedSeconds.toFixed(1)}s`
+                      : ''}
+                  </p>
+                  <p className="text-[11px] text-[#075985]">
+                    {props.livePhaseDetail && props.livePhaseDetail.length > 0
+                      ? props.livePhaseDetail
+                      : props.isRunningCloudEscalation
+                        ? 'Sending sanitized text only through Firebase App Check…'
+                        : 'Preparing local PII redaction and on-device model…'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={props.onCancelInference}
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#FECDD3] bg-[#FFF1F2] px-2.5 text-[11px] font-semibold text-[#9F1239] hover:bg-[#FFE4E6]"
+              >
+                <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                Cancel
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={props.onCancelInference}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#FECDD3] bg-[#FFF1F2] px-2.5 text-[11px] font-semibold text-[#9F1239] hover:bg-[#FFE4E6]"
-            >
-              <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-              Cancel
-            </button>
+
+            {props.liveStreamText && props.liveStreamText.trim().length > 0 && (
+              <div className="rounded-lg border border-[#BAE6FD] bg-[#FFFFFF] p-3">
+                <p className="mb-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[#059669]">
+                  ● Live On-Device GPU Output Stream ({props.liveStreamText.length} chars)
+                </p>
+                <pre className="max-h-44 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-[#14161B]">
+                  {props.liveStreamText}
+                  <span className="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-[#059669]" />
+                </pre>
+              </div>
+            )}
           </div>
         )}
 

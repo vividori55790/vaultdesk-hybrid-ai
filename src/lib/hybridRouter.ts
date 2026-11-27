@@ -56,29 +56,51 @@ export interface CloudEscalationResult {
   readonly disclaimer: string;
 }
 
+export type OnDevicePhase =
+  | 'probing'
+  | 'loading_gpu'
+  | 'prefill'
+  | 'generating'
+  | 'validating';
+
+export interface OnDeviceProgressEvent {
+  readonly phase: OnDevicePhase;
+  readonly detail: string;
+  readonly streamedText?: string;
+}
+
+type ChromePromptInput =
+  | string
+  | Array<{
+      readonly role: 'user' | 'system';
+      readonly content: Array<{
+        readonly type: 'text' | 'image';
+        readonly value: string | Blob;
+      }>;
+    }>;
+
 interface ChromeLanguageModelSession {
   prompt(
-    input:
-      | string
-      | Array<{
-          readonly role: 'user' | 'system';
-          readonly content: Array<{
-            readonly type: 'text' | 'image';
-            readonly value: string | Blob;
-          }>;
-        }>,
+    input: ChromePromptInput,
     options?: { readonly responseConstraint?: object; readonly signal?: AbortSignal },
   ): Promise<string>;
+  promptStreaming?: (
+    input: ChromePromptInput,
+    options?: { readonly signal?: AbortSignal },
+  ) => ReadableStream<string> | AsyncIterable<string>;
   destroy?: () => void;
 }
 
 interface ChromeLanguageModelApi {
   availability(options?: {
     readonly expectedInputs?: ReadonlyArray<{ readonly type: 'text' | 'image'; readonly languages?: string[] }>;
-  }): Promise<'available' | 'downloadable' | 'downloading' | 'unavailable'>;
+    readonly expectedOutputs?: ReadonlyArray<{ readonly type: 'text'; readonly languages?: string[] }>;
+  }): Promise<string>;
   create(options?: {
     readonly expectedInputs?: ReadonlyArray<{ readonly type: 'text' | 'image'; readonly languages?: string[] }>;
     readonly expectedOutputs?: ReadonlyArray<{ readonly type: 'text'; readonly languages?: string[] }>;
+    readonly temperature?: number;
+    readonly topK?: number;
     readonly monitor?: (monitor: {
       addEventListener(
         type: 'downloadprogress',
@@ -114,18 +136,6 @@ const LOCAL_TRIAGE_FIREBASE_SCHEMA = Schema.object({
   },
 });
 
-const LOCAL_TRIAGE_JSON_SCHEMA = {
-  type: 'object',
-  properties: {
-    documentType: { type: 'string' },
-    summary: { type: 'string' },
-    urgency: { type: 'string', enum: ['low', 'medium', 'high'] },
-    keyObservations: { type: 'array', items: { type: 'string' } },
-    recommendedNextStep: { type: 'string' },
-  },
-  required: ['documentType', 'summary', 'urgency', 'keyObservations', 'recommendedNextStep'],
-};
-
 const CLOUD_RISK_AUDIT_FIREBASE_SCHEMA = Schema.object({
   properties: {
     overallRisk: Schema.enumString({ enum: ['low', 'medium', 'high', 'critical'] }),
@@ -147,6 +157,21 @@ const CLOUD_RISK_AUDIT_FIREBASE_SCHEMA = Schema.object({
   },
 });
 
+function normalizeAvailabilityState(raw: string | undefined): NanoAvailabilityState {
+  switch ((raw ?? '').toLowerCase()) {
+    case 'available':
+    case 'readily':
+      return 'available';
+    case 'downloadable':
+    case 'after-download':
+      return 'downloadable';
+    case 'downloading':
+      return 'downloading';
+    default:
+      return 'unavailable';
+  }
+}
+
 export async function probeOnDeviceNanoAvailability(
   includeImage = false,
 ): Promise<NanoAvailabilityState> {
@@ -156,21 +181,27 @@ export async function probeOnDeviceNanoAvailability(
   }
   try {
     if (includeImage) {
-      return await api.availability({
+      const multiRaw = await api.availability({
         expectedInputs: [{ type: 'text', languages: ['en'] }, { type: 'image' }],
+        expectedOutputs: [{ type: 'text', languages: ['en'] }],
       });
+      return normalizeAvailabilityState(multiRaw);
     }
-    const textState = await api.availability({
+    // Check bare availability() FIRST so Chrome 158+ Gemma 4 models are never falsely rejected by language options
+    const bareRaw = await api.availability();
+    const bareState = normalizeAvailabilityState(bareRaw);
+    if (bareState !== 'unavailable') {
+      return bareState;
+    }
+    const textRaw = await api.availability({
       expectedInputs: [{ type: 'text', languages: ['en'] }],
+      expectedOutputs: [{ type: 'text', languages: ['en'] }],
     });
-    if (textState !== 'unavailable') {
-      return textState;
-    }
-    // Some Chrome builds (e.g. Gemma 4 experimental) return availability only on bare availability()
-    return await api.availability();
+    return normalizeAvailabilityState(textRaw);
   } catch (caught: unknown) {
     try {
-      return await api.availability();
+      const retryRaw = await api.availability();
+      return normalizeAvailabilityState(retryRaw);
     } catch (bareCaught: unknown) {
       const msg =
         bareCaught instanceof Error
@@ -334,6 +365,155 @@ export interface RunLocalTriageParams {
   readonly allowCloudFallback: boolean;
   readonly remoteConfig: RemoteConfigValues;
   readonly signal?: AbortSignal;
+  readonly onProgress?: (event: OnDeviceProgressEvent) => void;
+}
+
+const FAST_ON_DEVICE_MAX_INPUT_CHARS = 1600;
+const ON_DEVICE_STREAM_MAX_CHARS = 900;
+
+function buildFastOnDevicePrompt(sanitizedText: string, hasImage: boolean): string {
+  const compactDoc =
+    sanitizedText.length > FAST_ON_DEVICE_MAX_INPUT_CHARS
+      ? `${sanitizedText.slice(0, FAST_ON_DEVICE_MAX_INPUT_CHARS)}\n[truncated for fast local scan]`
+      : sanitizedText;
+  const header = hasImage
+    ? 'Inspect the attached redacted image and text briefly (informational triage only, no legal/medical/financial advice).'
+    : 'Triage this already-redacted document briefly (informational only, no legal/medical/financial advice).';
+
+  return [
+    header,
+    'Reply concisely using these exact labels:',
+    'Type: <short document type>',
+    'Urgency: <low|medium|high>',
+    'Summary: <2 short sentences>',
+    'Observations:',
+    '- <key finding 1>',
+    '- <key finding 2>',
+    '- <key finding 3>',
+    'Next: <1 short recommended step>',
+    '',
+    'Document:',
+    compactDoc,
+  ].join('\n');
+}
+
+/**
+ * Detects runaway token-repetition loops (common on small low-tier on-device models like Gemma 4)
+ * and trims the repeated tail so clean generated content is preserved.
+ */
+function trimRepetitionLoop(text: string): { readonly text: string; readonly looped: boolean } {
+  // Check if any 14-60 char segment repeats 3+ times back-to-back near the end
+  const repeatRegex = /(.{12,60}?)\1\1/s;
+  const match = repeatRegex.exec(text);
+  if (match && match.index >= 0) {
+    const cleanEnd = match.index + (match[1]?.length ?? 0);
+    return { text: text.slice(0, cleanEnd).trim(), looped: true };
+  }
+  return { text, looped: false };
+}
+
+function mergeStreamChunk(accumulated: string, chunk: string): string {
+  if (chunk.length === 0) return accumulated;
+  // Chrome Prompt API switched between cumulative chunks and delta chunks across builds
+  if (accumulated.length > 0 && chunk.startsWith(accumulated)) {
+    return chunk;
+  }
+  return accumulated + chunk;
+}
+
+function isReadableStream(value: unknown): value is ReadableStream<string> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof Reflect.get(value, 'getReader') === 'function'
+  );
+}
+
+async function consumePromptStream(
+  session: ChromeLanguageModelSession,
+  input: ChromePromptInput,
+  signal: AbortSignal,
+  onProgress?: (event: OnDeviceProgressEvent) => void,
+): Promise<string> {
+  if (typeof session.promptStreaming !== 'function') {
+    onProgress?.({
+      phase: 'generating',
+      detail: 'Running local on-device inference (non-streaming browser API)…',
+    });
+    return session.prompt(input, { signal });
+  }
+
+  const streamAbort = new AbortController();
+  const relayAbort = (): void => streamAbort.abort();
+  signal.addEventListener('abort', relayAbort, { once: true });
+
+  let accumulated = '';
+  let firstTokenReceived = false;
+
+  try {
+    const stream = session.promptStreaming(input, { signal: streamAbort.signal });
+    if (isReadableStream(stream)) {
+      const reader = stream.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (typeof value !== 'string') continue;
+          accumulated = mergeStreamChunk(accumulated, value);
+          if (!firstTokenReceived && accumulated.trim().length > 0) {
+            firstTokenReceived = true;
+          }
+          const check = trimRepetitionLoop(accumulated);
+          onProgress?.({
+            phase: 'generating',
+            detail: `Streaming live output from your GPU (${check.text.length} chars)…`,
+            streamedText: check.text,
+          });
+          if (check.looped || check.text.length >= ON_DEVICE_STREAM_MAX_CHARS) {
+            accumulated = check.text;
+            streamAbort.abort();
+            await reader.cancel().catch((cancelErr: unknown) => {
+              console.info(
+                '[VaultDesk stream cancel]',
+                cancelErr instanceof Error ? cancelErr.message : 'cancelled',
+              );
+            });
+            break;
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    } else {
+      for await (const chunk of stream) {
+        if (typeof chunk !== 'string') continue;
+        accumulated = mergeStreamChunk(accumulated, chunk);
+        if (!firstTokenReceived && accumulated.trim().length > 0) {
+          firstTokenReceived = true;
+        }
+        const check = trimRepetitionLoop(accumulated);
+        onProgress?.({
+          phase: 'generating',
+          detail: `Streaming live output from your GPU (${check.text.length} chars)…`,
+          streamedText: check.text,
+        });
+        if (check.looped || check.text.length >= ON_DEVICE_STREAM_MAX_CHARS) {
+          accumulated = check.text;
+          streamAbort.abort();
+          break;
+        }
+      }
+    }
+    return accumulated;
+  } catch (caught: unknown) {
+    // If we intentionally aborted after capturing clean output, return the captured text!
+    if (streamAbort.signal.aborted && !signal.aborted && accumulated.trim().length >= 20) {
+      return accumulated;
+    }
+    throw caught;
+  } finally {
+    signal.removeEventListener('abort', relayAbort);
+  }
 }
 
 /**
@@ -508,7 +688,40 @@ function parseOrAdaptOnDeviceOutput(
     }
   }
 
-  // 3. Plain-text/Markdown prose rescue (small on-device models like Gemma 4 low-tier often answer in prose)
+  // 3. Structured label parser (`Type: / Urgency: / Summary: / Observations: / Next:`) & prose rescue
+  const extractField = (label: string): string | null => {
+    const match = new RegExp(`^\\s*\\**${label}\\**\\s*:\\s*(.+)$`, 'im').exec(cleaned);
+    return match?.[1]?.trim() ?? null;
+  };
+
+  const labeledType = extractField('Type');
+  const labeledUrgency = extractField('Urgency')?.toLowerCase();
+  const labeledSummary = extractField('Summary');
+  const labeledNext = extractField('Next(?:\\s+Step)?');
+  const bulletLines = cleaned
+    .split(/\r?\n/)
+    .filter((line) => /^\s*[-*•]\s+/.test(line))
+    .map((line) => line.replace(/^\s*[-*•]\s+/, '').trim().slice(0, 290))
+    .filter((line) => line.length >= 6);
+
+  if (labeledSummary !== null || bulletLines.length >= 2) {
+    const urgency: 'low' | 'medium' | 'high' =
+      labeledUrgency === 'high' || labeledUrgency === 'low' || labeledUrgency === 'medium'
+        ? labeledUrgency
+        : baseline.urgency;
+    const structured = LocalTriageOutputSchema.safeParse({
+      documentType: (labeledType ?? baseline.documentType).slice(0, 78),
+      summary: (labeledSummary ?? cleaned).slice(0, 1480),
+      urgency,
+      keyObservations:
+        bulletLines.length > 0 ? bulletLines.slice(0, 6) : baseline.keyObservations,
+      recommendedNextStep: (labeledNext ?? baseline.recommendedNextStep).slice(0, 390),
+    });
+    if (structured.success) {
+      return structured.data;
+    }
+  }
+
   const plainLines = cleaned
     .split(/\r?\n/)
     .map((line) => line.replace(/^[-*•\d.)\s]+/, '').trim())
@@ -535,14 +748,27 @@ function parseOrAdaptOnDeviceOutput(
   return null;
 }
 
-  // Path 2: Direct Chrome Built-in AI (`LanguageModel`) when Firebase `.env` is unconfigured & Nano/Gemma 4 is ready or downloadable
+  // Path 2: Direct Chrome Built-in AI (`LanguageModel`) with live prefill/streaming telemetry & loop breaker
   let onDeviceFailureReason: string | undefined;
   const deterministicBaseline = runDeterministicTriage(params.session, hasImage);
+
+  params.onProgress?.({
+    phase: 'probing',
+    detail: `Chrome Built-in AI status: ${textNanoState}.`,
+  });
 
   if (nanoReadyForText || nanoState === 'available') {
     const chromeApi = getChromeLanguageModelApi();
     if (chromeApi !== null) {
+      const fastPrompt = buildFastOnDevicePrompt(trimmed.text, hasImage);
+      const estimatedPrefillTokens = Math.ceil(fastPrompt.length / 3.5);
+
       const directResult = await runWithTimeout(async (sig) => {
+        params.onProgress?.({
+          phase: 'loading_gpu',
+          detail: 'Loading local Chrome Built-in AI model (Gemma 4 / Nano) into GPU memory…',
+        });
+
         let session: ChromeLanguageModelSession;
         try {
           session = await chromeApi.create({
@@ -551,53 +777,57 @@ function parseOrAdaptOnDeviceOutput(
                 ? [{ type: 'text', languages: ['en'] }, { type: 'image' }]
                 : [{ type: 'text', languages: ['en'] }],
             expectedOutputs: [{ type: 'text', languages: ['en'] }],
+            temperature: 0.3,
+            topK: 8,
             signal: sig,
           });
         } catch {
-          session = await chromeApi.create({ signal: sig });
-        }
-        try {
-          if (params.image !== null && nanoReadyForImage) {
-            const blob = base64ToBlob(params.image.base64Data, params.image.mimeType);
-            const multimodalInput = [
-              {
-                role: 'user' as const,
-                content: [
-                  { type: 'text' as const, value: promptText },
-                  { type: 'image' as const, value: blob },
-                ],
-              },
-            ];
-            try {
-              return await session.prompt(multimodalInput, {
-                responseConstraint: LOCAL_TRIAGE_JSON_SCHEMA,
-                signal: sig,
-              });
-            } catch {
-              return await session.prompt(multimodalInput, { signal: sig });
-            }
-          }
           try {
-            return await session.prompt(promptText, {
-              responseConstraint: LOCAL_TRIAGE_JSON_SCHEMA,
-              signal: sig,
-            });
+            session = await chromeApi.create({ temperature: 0.3, topK: 8, signal: sig });
           } catch {
-            // Some Chrome Built-in AI builds reject JSON Schema responseConstraint — retry plain JSON prompt
-            return await session.prompt(promptText, { signal: sig });
+            session = await chromeApi.create({ signal: sig });
           }
+        }
+
+        try {
+          params.onProgress?.({
+            phase: 'prefill',
+            detail: `Prefilling ~${estimatedPrefillTokens} masked tokens into on-device GPU KV cache…`,
+          });
+
+          const promptInput: ChromePromptInput =
+            params.image !== null && nanoReadyForImage
+              ? [
+                  {
+                    role: 'user' as const,
+                    content: [
+                      { type: 'text' as const, value: fastPrompt },
+                      {
+                        type: 'image' as const,
+                        value: base64ToBlob(params.image.base64Data, params.image.mimeType),
+                      },
+                    ],
+                  },
+                ]
+              : fastPrompt;
+
+          return await consumePromptStream(session, promptInput, sig, params.onProgress);
         } finally {
           session.destroy?.();
         }
       }, params.remoteConfig.onDeviceTimeoutMs, params.signal);
 
       if (directResult.ok) {
+        params.onProgress?.({
+          phase: 'validating',
+          detail: 'Validating structured output & confirming 0 B raw PII…',
+        });
         const adapted = parseOrAdaptOnDeviceOutput(directResult.data, deterministicBaseline);
         if (adapted !== null) {
           return ok({
             output: adapted,
             inferenceSource: 'on_device',
-            modelName: 'Chrome Built-in AI (On-Device Prompt API)',
+            modelName: 'Chrome Built-in AI (On-Device GPU Stream)',
             latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
             truncatedForTokenBudget: trimmed.truncated,
             imageAnalyzedOnDevice: params.image !== null && nanoReadyForImage,
