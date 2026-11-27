@@ -317,34 +317,106 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
   };
 
   const renderPlainSegment = (text: string, keyPrefix: string): React.JSX.Element => {
-    if (!tapWordPickMode) {
-      return <span key={keyPrefix}>{text}</span>;
+    // Compute exact character ranges covered by ALL staged terms (single-word & multi-word phrases!)
+    const stagedRanges: Array<{ readonly start: number; readonly end: number; readonly term: string }> =
+      [];
+    if (stagedTerms.length > 0 && text.length > 0) {
+      const sortedTerms = [...stagedTerms].sort((a, b) => b.length - a.length);
+      const escapedPattern = sortedTerms
+        .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+        .join('|');
+      const re = new RegExp(escapedPattern, 'gi');
+      let m: RegExpExecArray | null = re.exec(text);
+      while (m !== null) {
+        if (m[0].length > 0) {
+          const matchedLower = m[0].toLowerCase();
+          const canonical =
+            sortedTerms.find((t) => t.toLowerCase() === matchedLower) ?? m[0];
+          stagedRanges.push({ start: m.index, end: m.index + m[0].length, term: canonical });
+        } else {
+          re.lastIndex += 1;
+        }
+        m = re.exec(text);
+      }
     }
+
+    if (!tapWordPickMode) {
+      if (stagedRanges.length === 0) {
+        return <span key={keyPrefix}>{text}</span>;
+      }
+      const nodes: React.JSX.Element[] = [];
+      let cursor = 0;
+      for (let rIdx = 0; rIdx < stagedRanges.length; rIdx += 1) {
+        const range = stagedRanges[rIdx]!;
+        if (range.start < cursor) continue;
+        if (range.start > cursor) {
+          nodes.push(<span key={`${keyPrefix}-p-${rIdx}`}>{text.slice(cursor, range.start)}</span>);
+        }
+        nodes.push(
+          <mark
+            key={`${keyPrefix}-st-${rIdx}`}
+            onClick={() =>
+              setStagedTerms((prev) =>
+                prev.filter((t) => t.toLowerCase() !== range.term.toLowerCase()),
+              )
+            }
+            title={`Staged for [CUSTOM] batch — click to unstage "${range.term}"`}
+            className="cursor-pointer rounded border-b-2 border-[#D97706] bg-[#FEF3C7] px-0.5 font-semibold text-[#92400E] transition-colors hover:bg-[#FDE68A]"
+          >
+            {text.slice(range.start, range.end)}
+          </mark>,
+        );
+        cursor = range.end;
+      }
+      if (cursor < text.length) {
+        nodes.push(<span key={`${keyPrefix}-tail`}>{text.slice(cursor)}</span>);
+      }
+      return <span key={keyPrefix}>{nodes}</span>;
+    }
+
+    // Tap-Word Pick ON: preserve seamless word-brush sweeping AND highlight full multi-word staged ribbons
     const parts = text.split(/(\s+)/);
     const activeBrush = wordBrush !== null && wordBrush.segKey === keyPrefix ? wordBrush : null;
     const brushStart = activeBrush ? Math.min(activeBrush.anchorIdx, activeBrush.focusIdx) : -1;
     const brushEnd = activeBrush ? Math.max(activeBrush.anchorIdx, activeBrush.focusIdx) : -1;
 
+    let charOffset = 0;
     return (
       <span key={keyPrefix} className="select-none">
         {parts.map((part, i) => {
+          const partStart = charOffset;
+          const partEnd = charOffset + part.length;
+          charOffset = partEnd;
+
           const isWhitespace = /^\s+$/.test(part);
           const isBrushed = activeBrush !== null && i >= brushStart && i <= brushEnd;
+          const matchedRange = stagedRanges.find(
+            (r) => r.start < partEnd && r.end > partStart,
+          );
+          const isStagedPart = matchedRange !== undefined;
+
           if (isWhitespace) {
             return (
               <span
                 key={`${keyPrefix}-w-${i}`}
-                className={isBrushed ? 'bg-[#FDE68A]' : undefined}
+                className={
+                  isBrushed
+                    ? 'bg-[#FDE68A]'
+                    : isStagedPart
+                      ? 'border-b-2 border-[#D97706]/70 bg-[#FEF3C7]'
+                      : undefined
+                }
               >
                 {part}
               </span>
             );
           }
+
           const clean = part.replace(/^[.,;:!?"'()]+|[.,;:!?"'()]+$/g, '').trim();
           if (clean.length < 1) {
             return <span key={`${keyPrefix}-w-${i}`}>{part}</span>;
           }
-          const isStaged = stagedTerms.some((t) => t.toLowerCase() === clean.toLowerCase());
+
           return (
             <span
               key={`${keyPrefix}-w-${i}`}
@@ -373,11 +445,11 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
                   stagePhraseForBatch(clean);
                 }
               }}
-              className={`inline cursor-pointer rounded px-0.5 text-left transition-colors ${
+              className={`inline cursor-pointer rounded-xs px-0.5 text-left transition-colors ${
                 isBrushed
                   ? 'bg-[#FDE68A] font-semibold text-[#78350F] ring-1 ring-[#D97706]/60'
-                  : isStaged
-                    ? 'bg-[#FEF3C7] font-semibold text-[#92400E] ring-1 ring-[#F59E0B]/50'
+                  : isStagedPart
+                    ? 'border-b-2 border-[#D97706]/70 bg-[#FEF3C7] font-semibold text-[#92400E]'
                     : 'hover:bg-[#D1FAE5] hover:text-[#065F46]'
               }`}
             >
