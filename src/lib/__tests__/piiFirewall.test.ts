@@ -91,4 +91,29 @@ describe('piiFirewall', () => {
     const rehydrated = rehydrateText('Risk found for [ORG_1] on [PROJECT_1].', session.entries);
     expect(rehydrated.fullText).toBe('Risk found for Northstar Digital LLC on Project Borealis.');
   });
+
+  it('generalizes identifying action verbs, exact dates, and exact amounts when De-Specificity Shield is enabled', () => {
+    const raw =
+      'On 2026-03-14, Client: Maya Lin wired $47,382.50 and terminated the agreement with unlimited liability.';
+    const session = buildFirewallSession(raw, [], new Set(), { deSpecificityShield: true });
+
+    expect(session.sanitizedPayload.sanitizedText).not.toContain('2026-03-14');
+    expect(session.sanitizedPayload.sanitizedText).not.toContain('wired');
+    expect(session.sanitizedPayload.sanitizedText).not.toContain('$47,382.50');
+    expect(session.sanitizedPayload.sanitizedText).not.toContain('terminated');
+    expect(session.sanitizedPayload.sanitizedText).toContain('unlimited liability');
+    expect(session.sanitizedPayload.sanitizedText).toContain('[DATE_Q1_2026_1]');
+    expect(session.sanitizedPayload.sanitizedText).toContain('[TRANSFER_1]');
+    expect(session.sanitizedPayload.sanitizedText).toContain('[AMOUNT_~50K_1]');
+    expect(session.sanitizedPayload.sanitizedText).toContain('[END_ROLE_1]');
+    expect(session.leakedActiveCount).toBe(0);
+
+    const restored = rehydrateText(
+      'Review [TRANSFER_1] of [AMOUNT_~50K_1] on [DATE_Q1_2026_1] after [END_ROLE_1].',
+      session.entries,
+    );
+    expect(restored.fullText).toBe(
+      'Review wired of $47,382.50 on 2026-03-14 after terminated.',
+    );
+  });
 });

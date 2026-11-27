@@ -14,9 +14,15 @@
       radial-gradient(ellipse 85% 45% at 50% -12%, rgba(5, 150, 105, 0.055), transparent),
       linear-gradient(180deg, rgba(255, 255, 255, 0.35) 0%, rgba(247, 245, 240, 0) 280px);
     color: #14161B;
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
 
   button:focus-visible,
@@ -120,7 +126,24 @@
   }
 }
 
+@keyframes card-stack-lock {
+  0% {
+    opacity: 0;
+    transform: translate3d(22px, -18px, 42px) rotateZ(4deg) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(8px, 10px, 0) rotateZ(0deg) scale(1);
+  }
+}
+
 @layer utilities {
+  .font-editorial {
+    font-family: "Fraunces", Georgia, "Times New Roman", serif;
+    font-optical-sizing: auto;
+    font-variation-settings: "SOFT" 75, "WONK" 1;
+  }
+
   .ease-editorial {
     transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
@@ -176,6 +199,14 @@
     border-bottom: 2px solid #059669;
     pointer-events: none;
     animation: hero-scan-sweep 1.25s cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
+  }
+
+  .hero-3d-stage {
+    perspective: 1100px;
+  }
+
+  .hero-card-stack-front {
+    animation: card-stack-lock 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 }
 

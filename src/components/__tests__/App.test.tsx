@@ -12,9 +12,7 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
     expect(screen.getByText(/Uses Chrome Gemini Nano \(On-Device\)/i)).toBeInTheDocument();
     expect(screen.getByText(/NOT legal, medical, or financial advice/i)).toBeInTheDocument();
     expect(screen.getByText(/Raw PII Sent: 0 B · Image Sent: 0 B/i)).toBeInTheDocument();
-    expect(
-      screen.getByText(/Analyze sensitive documents with AI — without leaking private data/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/without leaking private data/i)).toBeInTheDocument();
 
     // Enter workspace via unified Start CTA — centered Upload Dropzone appears first (no blank wall of textarea)
     fireEvent.click(screen.getByRole('button', { name: /Start Analyzing a Document/i }));
@@ -64,9 +62,7 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
 
     // Wipe Session returns cleanly to Quick Start with 0 retained data
     fireEvent.click(screen.getByRole('button', { name: /Wipe Session/i }));
-    expect(
-      screen.getByText(/Analyze sensitive documents with AI — without leaking private data/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/without leaking private data/i)).toBeInTheDocument();
   }, 15000);
 
   it('loads synthetic Receipt PNG from quick-start and passes local magic-byte validation', async () => {

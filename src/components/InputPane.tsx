@@ -132,7 +132,10 @@ export function InputPane(props: InputPaneProps): React.JSX.Element {
           <span className="flex h-6 w-6 items-center justify-center rounded-md border border-[#059669]/30 bg-[#ECFDF5] text-xs font-bold text-[#065F46]">
             1
           </span>
-          <h2 id="pane-input-heading" className="text-sm font-bold tracking-tight text-[#14161B]">
+          <h2
+            id="pane-input-heading"
+            className="font-editorial text-base font-semibold tracking-tight text-[#14161B]"
+          >
             {showEditor ? 'Document Editor' : 'Upload a Document'}
           </h2>
         </div>

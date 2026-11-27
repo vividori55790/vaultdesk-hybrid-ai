@@ -166,7 +166,10 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
           <span className="flex h-6 w-6 items-center justify-center rounded-md border border-[#D97706]/35 bg-[#FEF3C7] text-xs font-bold text-[#92400E]">
             3
           </span>
-          <h2 id="pane-audit-heading" className="text-sm font-bold tracking-tight text-[#14161B]">
+          <h2
+            id="pane-audit-heading"
+            className="font-editorial text-base font-semibold tracking-tight text-[#14161B]"
+          >
             Hybrid AI Triage &amp; Risk Audit
           </h2>
         </div>

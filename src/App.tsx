@@ -135,6 +135,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
   const [aiMaskSource, setAiMaskSource] = useState<'on_device_ai' | 'local_heuristic' | null>(null);
   const [isSuggestingMasks, setIsSuggestingMasks] = useState(false);
   const [disabledTokens, setDisabledTokens] = useState<Set<string>>(() => new Set());
+  const [deSpecificityShield, setDeSpecificityShield] = useState(false);
   const [imageArtifact, setImageArtifact] = useState<ValidatedImageArtifact | null>(null);
   const [allowCloudFallback, setAllowCloudFallback] = useState(false);
 
@@ -160,6 +161,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
   const [isComplianceOpen, setIsComplianceOpen] = useState(false);
   const [activeStep, setActiveStep] = useState<FocusStep>('document');
   const [isMuted, setIsMuted] = useState<boolean>(() => isStudioSoundMuted());
+  const [heroDomain, setHeroDomain] = useState('Legal Contract');
   const [statusAnnouncement, setStatusAnnouncement] = useState('');
   const [sessionVersion, setSessionVersion] = useState(0);
 
@@ -210,8 +212,11 @@ function VaultDeskWorkbench(): React.JSX.Element {
   }, []);
 
   const firewallSession = useMemo(
-    () => buildFirewallSession(rawText, manualRules, disabledTokens),
-    [rawText, manualRules, disabledTokens],
+    () =>
+      buildFirewallSession(rawText, manualRules, disabledTokens, {
+        deSpecificityShield,
+      }),
+    [rawText, manualRules, disabledTokens, deSpecificityShield],
   );
 
   const tokenBudget = useMemo(
@@ -720,7 +725,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight text-[#14161B] sm:text-lg">
+                <h1 className="font-editorial text-xl font-semibold tracking-tight text-[#14161B] sm:text-[22px]">
                   VaultDesk
                 </h1>
                 <span className="rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#065F46]">
@@ -769,46 +774,29 @@ function VaultDeskWorkbench(): React.JSX.Element {
           </div>
         </header>
 
-        {/* Minimal Visual-First Homepage */}
+        {/* Minimal Frameless Visual-First Homepage */}
         {showQuickStart ? (
           <section
             aria-label="Quick start"
-            className="dossier-enter rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-5 shadow-[0_2px_6px_rgba(20,22,27,0.04)] sm:p-7"
+            className="dossier-enter rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-5 shadow-[0_2px_6px_rgba(20,22,27,0.04)] sm:p-8"
           >
             <div className="mx-auto max-w-4xl">
               <div className="text-center">
-                <h2 className="text-2xl font-bold tracking-tight text-[#14161B] sm:text-3xl">
-                  Analyze sensitive documents with AI — without leaking private data.
+                <h2 className="font-editorial text-2xl font-semibold tracking-tight text-[#14161B] sm:text-[36px] sm:leading-[1.15]">
+                  Send Your{' '}
+                  <span
+                    key={heroDomain}
+                    className="dossier-enter inline-block border-b-2 border-[#059669]/45 pb-0.5 italic text-[#047857]"
+                  >
+                    {heroDomain}
+                  </span>{' '}
+                  to AI — without leaking private data.
                 </h2>
-
-                {/* 3-Step Visual Micro-Guide (10 words, instant clarity) */}
-                <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs font-medium text-[#3F4450]">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E2DDD3] bg-[#F7F5F0] px-3 py-1">
-                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#14161B] text-[10px] font-bold text-[#FFFFFF]">
-                      1
-                    </span>
-                    Paste or Drop Doc
-                  </span>
-                  <ArrowRight className="h-3.5 w-3.5 text-[#9CA3AF]" aria-hidden="true" />
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-3 py-1 text-[#065F46]">
-                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#059669] text-[10px] font-bold text-[#FFFFFF]">
-                      2
-                    </span>
-                    Auto-Mask PII Locally
-                  </span>
-                  <ArrowRight className="h-3.5 w-3.5 text-[#9CA3AF]" aria-hidden="true" />
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#0284C7]/30 bg-[#F0F9FF] px-3 py-1 text-[#075985]">
-                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#0284C7] text-[10px] font-bold text-[#FFFFFF]">
-                      3
-                    </span>
-                    Get Safe AI Audit
-                  </span>
-                </div>
               </div>
 
-              <HeroPrivacyShowcase />
+              <HeroPrivacyShowcase onScenarioChange={setHeroDomain} />
 
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -1013,6 +1001,8 @@ function VaultDeskWorkbench(): React.JSX.Element {
                     onRunLocalTriage={handleRunLocalTriage}
                     onRunCloudEscalation={handleRunCloudEscalation}
                     onBackToDocument={() => handleSelectStep('document')}
+                    deSpecificityShield={deSpecificityShield}
+                    onToggleDeSpecificityShield={setDeSpecificityShield}
                   />
                 )}
 

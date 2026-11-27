@@ -120,6 +120,8 @@ export interface FirewallPaneProps {
   readonly onRunLocalTriage: () => void;
   readonly onRunCloudEscalation: () => void;
   readonly onBackToDocument?: () => void;
+  readonly deSpecificityShield: boolean;
+  readonly onToggleDeSpecificityShield: (enabled: boolean) => void;
 }
 
 export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
@@ -262,6 +264,7 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
   ): React.JSX.Element => {
     const label = token ?? '[REDACTED]';
     const cat = category ?? 'PII';
+    const isGeneralized = cat === 'GENERALIZED';
     return (
       <button
         key={keyId}
@@ -272,9 +275,17 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
             props.onToggleToken(token);
           }
         }}
-        title={`Tactile redaction (${cat}) — click to toggle ${label}`}
+        title={
+          isGeneralized
+            ? `De-Specificity Shield (${label}) — generalizes identifying verbs/dates/amounts; click to toggle`
+            : `Tactile redaction (${cat}) — click to toggle ${label}`
+        }
         aria-label={`Toggle redaction for ${label} (${cat})`}
-        className="redaction-bar group relative mx-0.5 inline-flex items-center gap-1 rounded-[4px] border border-[#18181B] bg-[#18181B] px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-[#FAF8F5] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] hover:border-[#047857] hover:bg-[#27272A]"
+        className={`redaction-bar group relative mx-0.5 inline-flex items-center gap-1 rounded-[4px] border px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none ${
+          isGeneralized
+            ? 'border-[#6366F1]/50 bg-[#EEF2FF] text-[#3730A3] hover:border-[#4F46E5] hover:bg-[#E0E7FF]'
+            : 'border-[#18181B] bg-[#18181B] text-[#FAF8F5] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] hover:border-[#047857] hover:bg-[#27272A]'
+        }`}
       >
         <span>{label}</span>
         <span className="pointer-events-none hidden rounded bg-[#FFFFFF] px-1 py-0.5 text-[9px] font-sans font-semibold text-[#14161B] shadow-sm group-hover:inline-block">
@@ -304,7 +315,10 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
           <span className="flex h-6 w-6 items-center justify-center rounded-md border border-[#0369A1]/30 bg-[#E0F2FE] text-xs font-bold text-[#075985]">
             2
           </span>
-          <h2 id="pane-firewall-heading" className="text-sm font-bold tracking-tight text-[#14161B]">
+          <h2
+            id="pane-firewall-heading"
+            className="font-editorial text-base font-semibold tracking-tight text-[#14161B]"
+          >
             Firewall &amp; X-Ray
           </h2>
           <span className="rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#065F46]">
@@ -562,6 +576,27 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
             >
               <Filter className="h-3 w-3" aria-hidden="true" />
               Masked Only ({maskedLineCount})
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={props.deSpecificityShield}
+              onClick={() => {
+                playRedactionClick(!props.deSpecificityShield);
+                props.onToggleDeSpecificityShield(!props.deSpecificityShield);
+              }}
+              title="Beyond simple [LABEL] masking: generalizes identifying action verbs, exact dates & exact amounts to reduce re-identification specificity while keeping AI risk analysis accurate"
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-semibold transition-colors ${
+                props.deSpecificityShield
+                  ? 'border-[#6366F1] bg-[#EEF2FF] text-[#3730A3] shadow-2xs'
+                  : 'border-[#D4CFC4] bg-[#FFFFFF] text-[#4B505C] hover:border-[#6366F1]/50 hover:text-[#3730A3]'
+              }`}
+            >
+              <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+              <span>
+                De-Specificity Shield (Verbs·Dates·Amounts):{' '}
+                {props.deSpecificityShield ? 'ON' : 'OFF'}
+              </span>
             </button>
           </div>
 
