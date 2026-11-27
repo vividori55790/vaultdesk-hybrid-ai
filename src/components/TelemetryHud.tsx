@@ -259,47 +259,73 @@ export function TelemetryHud(props: TelemetryHudProps): React.JSX.Element {
 
           <ArrowRight className="hidden h-3 w-3 text-[#9CA3AF] sm:block" aria-hidden="true" />
 
-          {/* Engine 3: Cloud AI (Firebase Spark) */}
-          <div
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 transition-all duration-300 ${
-              isCloudActive
-                ? 'border-[#0284C7] bg-[#F0F9FF] text-[#075985] ring-1 ring-[#0284C7]/25'
-                : 'border-[#E5E0D6] bg-[#F7F5F0] text-[#3F4450]'
-            }`}
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                props.isRunningCloudEscalation
-                  ? 'led-beacon bg-[#0284C7]'
-                  : props.isOnline
-                    ? 'bg-[#0284C7]'
-                    : 'bg-[#D97706]'
-              }`}
-              aria-hidden="true"
-            />
-            <Cloud
-              className={`h-3.5 w-3.5 ${
-                cloudInfo.tone === 'sky' ? 'text-[#0369A1]' : 'text-[#4B505C]'
-              }`}
-              aria-hidden="true"
-            />
-            <span className="font-semibold text-[#14161B]">Cloud AI</span>
-            <span className="inline-flex items-center gap-0.5 rounded bg-[#E0F2FE] px-1.5 py-0.5 text-[10px] font-bold text-[#075985]">
-              {props.isRunningCloudEscalation ? (
-                'RUNNING'
-              ) : props.isOnline ? (
-                <>
-                  <Wifi className="h-2.5 w-2.5" aria-hidden="true" />
-                  ONLINE
-                </>
-              ) : (
-                <>
-                  <WifiOff className="h-2.5 w-2.5" aria-hidden="true" />
-                  OFFLINE
-                </>
-              )}
-            </span>
-          </div>
+          {/* Engine 3: Cloud AI (Firebase Spark) — Truthful Connection Status */}
+          {(() => {
+            const isCloudConnected =
+              props.appCheckStatus === 'active_debug_dev' ||
+              props.appCheckStatus === 'active_recaptcha';
+            return (
+              <div
+                title={
+                  isCloudConnected
+                    ? `Firebase AI Logic connected (${props.cloudModelName})`
+                    : 'Cloud AI not connected — add free Firebase Spark .env keys to enable'
+                }
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 transition-all duration-300 ${
+                  isCloudActive
+                    ? 'border-[#0284C7] bg-[#F0F9FF] text-[#075985] ring-1 ring-[#0284C7]/25'
+                    : 'border-[#E5E0D6] bg-[#F7F5F0] text-[#3F4450]'
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    props.isRunningCloudEscalation
+                      ? 'led-beacon bg-[#0284C7]'
+                      : !props.isOnline
+                        ? 'bg-[#D97706]'
+                        : isCloudConnected
+                          ? 'bg-[#0284C7]'
+                          : 'bg-[#9CA3AF]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <Cloud
+                  className={`h-3.5 w-3.5 ${
+                    cloudInfo.tone === 'sky' ? 'text-[#0369A1]' : 'text-[#6B707D]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="font-semibold text-[#14161B]">Cloud AI</span>
+                <span
+                  className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                    props.isRunningCloudEscalation
+                      ? 'bg-[#0284C7] text-[#FFFFFF]'
+                      : !props.isOnline
+                        ? 'bg-[#FEF3C7] text-[#92400E]'
+                        : isCloudConnected
+                          ? 'bg-[#E0F2FE] text-[#075985]'
+                          : 'bg-[#E8E4DB] text-[#5A5F6D]'
+                  }`}
+                >
+                  {props.isRunningCloudEscalation ? (
+                    'RUNNING'
+                  ) : !props.isOnline ? (
+                    <>
+                      <WifiOff className="h-2.5 w-2.5" aria-hidden="true" />
+                      OFFLINE
+                    </>
+                  ) : isCloudConnected ? (
+                    <>
+                      <Wifi className="h-2.5 w-2.5" aria-hidden="true" />
+                      CONNECTED
+                    </>
+                  ) : (
+                    'NOT CONNECTED'
+                  )}
+                </span>
+              </div>
+            );
+          })()}
         </div>
 
         {/* Right Side: Compact Proof Metrics + Setup Toggle */}
