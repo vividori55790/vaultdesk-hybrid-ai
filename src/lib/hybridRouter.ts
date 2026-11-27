@@ -41,6 +41,7 @@ export interface LocalTriageResult {
   readonly truncatedForTokenBudget: boolean;
   readonly imageAnalyzedOnDevice: boolean;
   readonly aiGenerated: boolean;
+  readonly fallbackReason?: string;
   readonly generatedAtIso: string;
   readonly disclaimer: string;
 }
@@ -450,7 +451,94 @@ export async function runLocalTriage(
     }
   }
 
+function parseOrAdaptOnDeviceOutput(
+  rawText: string,
+  baseline: LocalTriageOutput,
+): LocalTriageOutput | null {
+  // 1. Strict Zod JSON parse first
+  const strict = parseModelJsonWithSchema(rawText, LocalTriageOutputSchema);
+  if (strict.ok) {
+    return strict.data;
+  }
+
+  // 2. Lenient JSON normalization (handles capitalized urgency / truncated lengths / minor key drift)
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    try {
+      const candidate: unknown = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+      if (typeof candidate === 'object' && candidate !== null) {
+        const rec = candidate as Record<string, unknown>;
+        const rawUrgency = String(rec['urgency'] ?? baseline.urgency).toLowerCase();
+        const urgency: 'low' | 'medium' | 'high' =
+          rawUrgency === 'high' || rawUrgency === 'low' || rawUrgency === 'medium'
+            ? rawUrgency
+            : baseline.urgency;
+        const rawObs = rec['keyObservations'] ?? rec['observations'] ?? rec['keyPoints'];
+        const obsList = Array.isArray(rawObs)
+          ? rawObs
+              .map((item) => String(item).trim().slice(0, 290))
+              .filter((s) => s.length > 0)
+              .slice(0, 6)
+          : baseline.keyObservations;
+        const normalized = LocalTriageOutputSchema.safeParse({
+          documentType: String(rec['documentType'] ?? baseline.documentType).trim().slice(0, 78) || baseline.documentType,
+          summary: String(rec['summary'] ?? baseline.summary).trim().slice(0, 1480) || baseline.summary,
+          urgency,
+          keyObservations: obsList.length > 0 ? obsList : baseline.keyObservations,
+          recommendedNextStep:
+            String(rec['recommendedNextStep'] ?? rec['nextStep'] ?? baseline.recommendedNextStep)
+              .trim()
+              .slice(0, 390) || baseline.recommendedNextStep,
+        });
+        if (normalized.success) {
+          return normalized.data;
+        }
+      }
+    } catch (jsonErr: unknown) {
+      console.info(
+        '[VaultDesk On-Device JSON normalize skipped]',
+        jsonErr instanceof Error ? jsonErr.message : 'non-JSON prose',
+      );
+    }
+  }
+
+  // 3. Plain-text/Markdown prose rescue (small on-device models like Gemma 4 low-tier often answer in prose)
+  const plainLines = cleaned
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^[-*•\d.)\s]+/, '').trim())
+    .filter((line) => line.length >= 6);
+
+  if (cleaned.length >= 20 && plainLines.length > 0) {
+    const summary = cleaned.slice(0, 1480);
+    const observations =
+      plainLines.length >= 2
+        ? plainLines.slice(0, 5).map((l) => l.slice(0, 290))
+        : baseline.keyObservations;
+    const rescued = LocalTriageOutputSchema.safeParse({
+      documentType: baseline.documentType,
+      summary,
+      urgency: baseline.urgency,
+      keyObservations: observations,
+      recommendedNextStep: baseline.recommendedNextStep,
+    });
+    if (rescued.success) {
+      return rescued.data;
+    }
+  }
+
+  return null;
+}
+
   // Path 2: Direct Chrome Built-in AI (`LanguageModel`) when Firebase `.env` is unconfigured & Nano/Gemma 4 is ready or downloadable
+  let onDeviceFailureReason: string | undefined;
+  const deterministicBaseline = runDeterministicTriage(params.session, hasImage);
+
   if (nanoReadyForText || nanoState === 'available') {
     const chromeApi = getChromeLanguageModelApi();
     if (chromeApi !== null) {
@@ -504,10 +592,10 @@ export async function runLocalTriage(
       }, params.remoteConfig.onDeviceTimeoutMs, params.signal);
 
       if (directResult.ok) {
-        const parsed = parseModelJsonWithSchema(directResult.data, LocalTriageOutputSchema);
-        if (parsed.ok) {
+        const adapted = parseOrAdaptOnDeviceOutput(directResult.data, deterministicBaseline);
+        if (adapted !== null) {
           return ok({
-            output: parsed.data,
+            output: adapted,
             inferenceSource: 'on_device',
             modelName: 'Chrome Built-in AI (On-Device Prompt API)',
             latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
@@ -518,21 +606,28 @@ export async function runLocalTriage(
             disclaimer: NON_ADVICE_DISCLAIMER,
           });
         }
-        console.info('[VaultDesk Chrome Direct Prompt API schema fallback]', parsed.error.message);
+        onDeviceFailureReason =
+          'Chrome On-Device AI responded, but returned an empty or unreadable payload — fell back to the local rule analyzer.';
+        console.info('[VaultDesk Chrome Direct Prompt API empty/unparseable fallback]');
+      } else {
+        onDeviceFailureReason = `Chrome On-Device AI was detected (${textNanoState}), but the runtime call failed (${directResult.error.code}: ${directResult.error.message}) — fell back to the local rule analyzer.`;
+        console.info('[VaultDesk Chrome Direct Prompt API runtime fallback]', directResult.error.message);
       }
     }
+  } else {
+    onDeviceFailureReason = `Chrome Built-in AI is currently "${textNanoState}" in this browser, so VaultDesk transparently ran its local deterministic rule analyzer (0 B sent to cloud).`;
   }
 
   // Path 3: Honest Deterministic Fallback (`local_deterministic_only`)
-  const deterministic = runDeterministicTriage(params.session, hasImage);
   return ok({
-    output: deterministic,
+    output: deterministicBaseline,
     inferenceSource: 'local_deterministic_only',
     modelName: 'Deterministic Local Privacy Firewall (Offline / Nano Fallback)',
     latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
     truncatedForTokenBudget: trimmed.truncated,
     imageAnalyzedOnDevice: false,
     aiGenerated: false,
+    ...(onDeviceFailureReason !== undefined ? { fallbackReason: onDeviceFailureReason } : {}),
     generatedAtIso: new Date().toISOString(),
     disclaimer: NON_ADVICE_DISCLAIMER,
   });

@@ -290,10 +290,9 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
 
             {!props.localTriage.aiGenerated && (
               <p className="mt-2.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[11px] text-[#92400E]">
-                <strong>Honest Mode Note:</strong> Chrome Gemini Nano is not active in this browser
-                yet, so VaultDesk transparently ran its local deterministic rule analyzer (0 B sent
-                to cloud). Click <em>&ldquo;How to enable Live AI engines&rdquo;</em> above to turn
-                on live Gemini Nano or Cloud Gemini.
+                <strong>Honest Mode Note:</strong>{' '}
+                {props.localTriage.fallbackReason ??
+                  'Chrome Gemini Nano is not active in this browser yet, so VaultDesk transparently ran its local deterministic rule analyzer (0 B sent to cloud).'}
               </p>
             )}
 

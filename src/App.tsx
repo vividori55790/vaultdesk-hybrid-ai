@@ -460,8 +460,8 @@ function VaultDeskWorkbench(): React.JSX.Element {
         const engineStep: ExecutionTraceStep =
           result.data.inferenceSource === 'on_device'
             ? {
-                label: '2. Chrome Gemini Nano 4 (ON_DEVICE)',
-                detail: `Executed on-device via Firebase AI Logic in ${result.data.latencyMs} ms.`,
+                label: '2. Chrome Built-in AI (ON_DEVICE)',
+                detail: `Executed locally via ${result.data.modelName} in ${result.data.latencyMs} ms.`,
                 status: 'done',
               }
             : result.data.inferenceSource === 'in_cloud'
@@ -472,7 +472,9 @@ function VaultDeskWorkbench(): React.JSX.Element {
                 }
               : {
                   label: '2. Local Deterministic Fallback',
-                  detail: `Chrome Gemini Nano not active (${nanoState}) → ran transparent local rule analyzer in ${result.data.latencyMs} ms (0 B sent to cloud).`,
+                  detail:
+                    result.data.fallbackReason ??
+                    `Chrome Gemini Nano unavailable (${nanoState}) → ran transparent local rule analyzer in ${result.data.latencyMs} ms (0 B sent to cloud).`,
                   status: 'fallback',
                 };
 
