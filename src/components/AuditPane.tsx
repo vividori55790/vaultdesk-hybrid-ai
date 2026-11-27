@@ -308,31 +308,14 @@ export function AuditPane(props: AuditPaneProps): React.JSX.Element {
               })}
             </div>
 
-            {/* Smooth Animated Progress Bar + Single Active Status Line */}
-            <div className="space-y-1.5">
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E0F2FE]">
-                <div
-                  className="h-full rounded-full bg-[#0284C7] transition-all duration-500 ease-editorial"
-                  style={{
-                    width:
-                      activeStageIdx === 0
-                        ? '22%'
-                        : activeStageIdx === 1
-                          ? '52%'
-                          : activeStageIdx === 2
-                            ? '82%'
-                            : '96%',
-                  }}
-                />
-              </div>
-              <p className="text-[11px] text-[#075985]">
-                {props.livePhaseDetail && props.livePhaseDetail.length > 0
-                  ? props.livePhaseDetail
-                  : props.isRunningCloudEscalation
-                    ? 'Sending masked text only through Firebase App Check…'
-                    : 'Running strictly on your local GPU (0 B sent to cloud)…'}
-              </p>
-            </div>
+            {/* Single Active Status Line */}
+            <p className="text-[11px] text-[#075985]">
+              {props.livePhaseDetail && props.livePhaseDetail.length > 0
+                ? props.livePhaseDetail
+                : props.isRunningCloudEscalation
+                  ? 'Sending masked text only through Firebase App Check…'
+                  : 'Running strictly on your local GPU (0 B sent to cloud)…'}
+            </p>
 
             {props.liveStreamText && props.liveStreamText.trim().length > 0 && (
               <div className="rounded-xl border border-[#BAE6FD] bg-[#FFFFFF] p-3">
