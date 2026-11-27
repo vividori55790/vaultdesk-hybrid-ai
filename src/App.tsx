@@ -133,6 +133,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
     readonly SemanticRedactionSuggestion[]
   >([]);
   const [aiMaskSource, setAiMaskSource] = useState<'on_device_ai' | 'local_heuristic' | null>(null);
+  const [aiMaskNotice, setAiMaskNotice] = useState<string | null>(null);
   const [isSuggestingMasks, setIsSuggestingMasks] = useState(false);
   const [maskPhase, setMaskPhase] = useState<OnDeviceProgressEvent['phase'] | null>(null);
   const [maskPhaseDetail, setMaskPhaseDetail] = useState('');
@@ -291,6 +292,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
     setManualRules([]);
     setAiMaskSuggestions([]);
     setAiMaskSource(null);
+    setAiMaskNotice(null);
     setDisabledTokens(new Set());
     setImageArtifact(null);
     setLocalTriage(null);
@@ -314,6 +316,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
     setManualRules([]);
     setAiMaskSuggestions([]);
     setAiMaskSource(null);
+    setAiMaskNotice(null);
     setDisabledTokens(new Set());
     setLocalTriage(null);
     setCloudAudit(null);
@@ -679,6 +682,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
     maskAbortRef.current = controller;
 
     setIsSuggestingMasks(true);
+    setAiMaskNotice(null);
     setMaskPhase('probing');
     setMaskPhaseDetail('Probing Chrome Built-in AI (On-Device GPU)…');
     setMaskStreamText('');
@@ -708,6 +712,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
       if (res.ok) {
         setAiMaskSuggestions(res.data.suggestions);
         setAiMaskSource(res.data.source);
+        setAiMaskNotice(res.data.notice ?? null);
         setStatusAnnouncement(
           res.data.suggestions.length > 0
             ? `Found ${res.data.suggestions.length} additional confidential term suggestion(s) locally.`
@@ -1091,6 +1096,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
                     suggestedManualTerm={suggestedManualTerm}
                     aiMaskSuggestions={aiMaskSuggestions}
                     aiMaskSource={aiMaskSource}
+                    aiMaskNotice={aiMaskNotice}
                     isSuggestingMasks={isSuggestingMasks}
                     maskPhase={maskPhase}
                     maskPhaseDetail={maskPhaseDetail}

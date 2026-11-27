@@ -545,7 +545,15 @@ export async function runLocalTriage(
 
   // Path 1: Firebase AI Logic (`PREFER_ON_DEVICE` for text, `ONLY_ON_DEVICE` when an image is attached
   // so an image can NEVER silently fall back to cloud if on-device inference throws at runtime).
+  // When live streaming telemetry (`onProgress`) is requested for pure local text triage and Chrome's
+  // direct streaming `LanguageModel` is present, go straight to Path 2 so we stream live GPU tokens
+  // without slow JSON-schema grammar locks or double 45s GPU timeouts!
+  const directChromeAvailable = getChromeLanguageModelApi() !== null && nanoReadyForText;
+  const preferDirectStreamingLocal =
+    !hasImage && !params.allowCloudFallback && params.onProgress !== undefined && directChromeAvailable;
+
   const canUseFirebaseHybrid =
+    !preferDirectStreamingLocal &&
     params.runtime.ai !== null &&
     (nanoReadyForText || (params.allowCloudFallback && isOnline && !hasImage));
 
@@ -837,10 +845,15 @@ function parseOrAdaptOnDeviceOutput(
           });
         }
         onDeviceFailureReason =
-          'Chrome On-Device AI responded, but returned an empty or unreadable payload — fell back to the local rule analyzer.';
+          'Your browser’s on-device local LLM returned an empty or unreadable response for this document (supported languages and formats vary by installed model). VaultDesk ran its local deterministic analyzer instead (0 B sent).';
         console.info('[VaultDesk Chrome Direct Prompt API empty/unparseable fallback]');
       } else {
-        onDeviceFailureReason = `Chrome On-Device AI was detected (${textNanoState}), but the runtime call failed (${directResult.error.code}: ${directResult.error.message}) — fell back to the local rule analyzer.`;
+        onDeviceFailureReason = describeOnDeviceRejection(
+          directResult.error.code,
+          directResult.error.message,
+          trimmed.text,
+          'triage',
+        );
         console.info('[VaultDesk Chrome Direct Prompt API runtime fallback]', directResult.error.message);
       }
     }
@@ -863,6 +876,32 @@ function parseOrAdaptOnDeviceOutput(
   });
 }
 
+function describeOnDeviceRejection(
+  errorCode: string,
+  errorMessage: string,
+  docText: string,
+  context: 'triage' | 'mask_suggest',
+): string {
+  const lower = errorMessage.toLowerCase();
+  const hasNonLatinScript = /[^\u0000-\u024F\s\d\p{P}\p{S}]/u.test(docText);
+  const fallbackName =
+    context === 'triage' ? 'local deterministic analyzer' : 'local deterministic entity scan';
+
+  if (
+    /language|untested|locale|not\s+supported/i.test(lower) ||
+    (/notsupportederror/i.test(lower) && hasNonLatinScript)
+  ) {
+    return `Your browser's on-device local LLM rejected this document's language (supported languages vary by installed model such as Chrome Gemini Nano vs. Gemma 4). VaultDesk ran its ${fallbackName} instead (0 B sent). For multilingual AI analysis, review masks in Step 2 and run Cloud Deep Audit.`;
+  }
+  if (/quota|token|context|too\s+long|exceed|input.*large/i.test(lower)) {
+    return `Document exceeded your browser's on-device local LLM context window. VaultDesk ran its ${fallbackName} instead (0 B sent). Shorten the document or use Cloud Deep Audit via Step 2.`;
+  }
+  if (errorCode === 'TIMEOUT' || /timed?\s*out/i.test(lower)) {
+    return `Your browser's on-device GPU model timed out before completing. VaultDesk ran its ${fallbackName} instead (0 B sent).`;
+  }
+  return `Your browser's on-device local LLM could not accept this input (${errorCode}: ${errorMessage}). VaultDesk ran its ${fallbackName} instead (0 B sent).`;
+}
+
 export interface SemanticRedactionSuggestion {
   readonly term: string;
   readonly reason: string;
@@ -873,6 +912,7 @@ export interface SemanticRedactionResult {
   readonly suggestions: readonly SemanticRedactionSuggestion[];
   readonly source: 'on_device_ai' | 'local_heuristic';
   readonly latencyMs: number;
+  readonly notice?: string;
 }
 
 /**
@@ -1239,6 +1279,8 @@ export async function suggestSemanticRedactionsOnDevice(
   const nanoState = await probeOnDeviceNanoAvailability(false);
   const chromeApi = getChromeLanguageModelApi();
 
+  let maskRejectionNotice: string | undefined;
+
   if ((nanoState === 'available' || nanoState === 'downloadable') && chromeApi !== null) {
     const chunks = splitDocIntoMaskChunks(trimmedDoc, 2200, 8);
     const totalTimeout = Math.max(timeoutMs, chunks.length * 14000);
@@ -1310,6 +1352,17 @@ export async function suggestSemanticRedactionsOnDevice(
         latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
       });
     }
+
+    if (!aiRun.ok) {
+      maskRejectionNotice = describeOnDeviceRejection(
+        aiRun.error.code,
+        aiRun.error.message,
+        trimmedDoc,
+        'mask_suggest',
+      );
+    }
+  } else {
+    maskRejectionNotice = `On-device local LLM is currently unavailable (${nanoState}) in this browser — ran local deterministic entity scan instead (0 B cloud).`;
   }
 
   onProgress?.({
@@ -1320,6 +1373,7 @@ export async function suggestSemanticRedactionsOnDevice(
     suggestions: filterValid(extractHeuristicSensitiveTerms(trimmedDoc)),
     source: 'local_heuristic',
     latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
+    ...(maskRejectionNotice !== undefined ? { notice: maskRejectionNotice } : {}),
   });
 }
 

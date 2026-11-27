@@ -157,4 +157,12 @@ describe('piiFirewall', () => {
     expect(out).not.toContain('Marcus Vance');
     expect(out).toContain('[PHONE_1]');
   });
+
+  it('does not falsely report raw PII leak when short custom terms like ID or CA appear inside redaction token names', () => {
+    const raw = 'Card: 4111-1111-1111-1111\nState: CA\nCode: ID';
+    const session = buildFirewallSession(raw, ['CA', 'ID']);
+    expect(session.sanitizedPayload.sanitizedText).toContain('[CARD_1]');
+    expect(session.leakedActiveCount).toBe(0);
+    expect(session.rawPiiSentBytes).toBe(0);
+  });
 });

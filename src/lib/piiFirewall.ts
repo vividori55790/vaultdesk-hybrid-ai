@@ -515,12 +515,15 @@ export function verifyZeroLeak(
   let leakedCount = 0;
   let leakedBytes = 0;
   const encoder = new TextEncoder();
+  // Strip our own redaction tokens (e.g. [ID_1], [CARD_1]) before scanning so short custom terms
+  // like "ID" or "CA" never falsely match letters inside the redaction tokens themselves!
+  const textWithoutTokens = sanitizedText.replace(/\[[A-Z0-9_~]+_\d+\]/g, '');
 
   for (const entry of entries) {
     if (!entry.enabled) {
       continue;
     }
-    if (entry.originalValue.length > 0 && sanitizedText.includes(entry.originalValue)) {
+    if (entry.originalValue.length > 0 && textWithoutTokens.includes(entry.originalValue)) {
       leakedCount += 1;
       leakedBytes += encoder.encode(entry.originalValue).length;
     }

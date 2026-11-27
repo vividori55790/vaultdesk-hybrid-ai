@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Check,
   Cloud,
@@ -135,6 +136,7 @@ export interface FirewallPaneProps {
   readonly suggestedManualTerm: string | null;
   readonly aiMaskSuggestions: readonly SemanticRedactionSuggestion[];
   readonly aiMaskSource: 'on_device_ai' | 'local_heuristic' | null;
+  readonly aiMaskNotice?: string | null;
   readonly isSuggestingMasks: boolean;
   readonly maskPhase?: OnDeviceProgressEvent['phase'] | null;
   readonly maskPhaseDetail?: string;
@@ -567,6 +569,17 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
                 {props.maskStreamText}
               </pre>
             )}
+          </div>
+        )}
+
+        {/* Explicit Notice if On-Device Local LLM rejected input/language */}
+        {!props.isSuggestingMasks && props.aiMaskNotice && (
+          <div
+            role="status"
+            className="dossier-enter mt-2.5 flex items-start gap-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[11px] text-[#92400E]"
+          >
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B45309]" aria-hidden="true" />
+            <span>{props.aiMaskNotice}</span>
           </div>
         )}
 

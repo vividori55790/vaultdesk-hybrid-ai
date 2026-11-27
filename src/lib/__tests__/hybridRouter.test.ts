@@ -298,6 +298,30 @@ describe('hybridRouter', () => {
     }
   });
 
+  it('reports an explicit user-facing notice when the on-device local LLM rejects an unsupported language', async () => {
+    Reflect.set(globalThis, 'LanguageModel', {
+      availability: vi.fn().mockResolvedValue('available'),
+      create: vi.fn().mockResolvedValue({
+        prompt: vi
+          .fn()
+          .mockRejectedValue(
+            new Error('NotSupportedError: The model attempted to output text in an untested language.'),
+          ),
+        destroy: vi.fn(),
+      }),
+    });
+
+    const res = await suggestSemanticRedactionsOnDevice(
+      '계약 당사자: 삼성메디컬병원 및 프로젝트 보레알리스 관련 기밀 문서입니다.',
+      [],
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.data.source).toBe('local_heuristic');
+      expect(res.data.notice).toMatch(/rejected this document's language/i);
+    }
+  });
+
   it('rejects empty sanitized payload before invoking Cloud Escalation', async () => {
     const emptySession = buildFirewallSession('   ');
     const result = await runCloudEscalation({
