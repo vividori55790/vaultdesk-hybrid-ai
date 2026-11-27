@@ -2,11 +2,14 @@ import { useState } from 'react';
 import {
   Activity,
   ArrowRight,
+  Check,
   ChevronDown,
   ChevronUp,
   Cloud,
+  Copy,
   Cpu,
   Download,
+  ExternalLink,
   HelpCircle,
   Lock,
   ShieldCheck,
@@ -91,8 +94,58 @@ function getCloudStatusInfo(
   return { label: 'Needs Spark .env to Call Cloud', tone: 'neutral' };
 }
 
+const CHROME_FLAG_SHORTCUTS: ReadonlyArray<{
+  readonly id: string;
+  readonly label: string;
+  readonly setting: string;
+  readonly url: string;
+}> = [
+  {
+    id: 'gemma4',
+    label: 'Gemma 4 for Built-in AI',
+    setting: 'Enabled',
+    url: 'chrome://flags/#gemma4-for-built-in-ai',
+  },
+  {
+    id: 'prompt-api',
+    label: 'Prompt API Multimodal Input',
+    setting: 'Enabled',
+    url: 'chrome://flags/#prompt-api-for-gemini-nano-multimodal-input',
+  },
+  {
+    id: 'perf-bypass',
+    label: 'On-Device Model Optimization',
+    setting: 'Enabled BypassPerfRequirement',
+    url: 'chrome://flags/#optimization-guide-on-device-model',
+  },
+  {
+    id: 'internals',
+    label: 'Model Download Status',
+    setting: 'Inspect (~22 GB free)',
+    url: 'chrome://on-device-internals',
+  },
+];
+
 export function TelemetryHud(props: TelemetryHudProps): React.JSX.Element {
   const [showSetupGuide, setShowSetupGuide] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const handleCopyShortcut = (id: string, value: string): void => {
+    void (async () => {
+      try {
+        await navigator.clipboard.writeText(value);
+        setCopiedId(id);
+        setTimeout(() => {
+          setCopiedId((prev) => (prev === id ? null : prev));
+        }, 2200);
+      } catch (caught: unknown) {
+        console.info(
+          '[VaultDesk clipboard unavailable]',
+          caught instanceof Error ? caught.message : 'copy skipped',
+        );
+      }
+    })();
+  };
 
   const nanoInfo = getNanoStatusInfo(
     props.nanoState,
@@ -297,48 +350,152 @@ export function TelemetryHud(props: TelemetryHudProps): React.JSX.Element {
       </div>
 
       {showSetupGuide && (
-        <div className="dossier-enter mt-3 grid grid-cols-1 gap-3 rounded-xl border border-[#DDD7CB] bg-[#F7F5F0] p-3.5 text-xs text-[#3F4450] md:grid-cols-2">
-          <div>
-            <p className="font-semibold text-[#065F46]">
-              Enable Real On-Device AI (Chrome Gemini Nano 4 — $0)
+        <div className="dossier-enter mt-3 grid grid-cols-1 gap-3.5 rounded-xl border border-[#DDD7CB] bg-[#F7F5F0] p-3.5 text-xs text-[#3F4450] md:grid-cols-2">
+          {/* Column 1: On-Device Chrome AI with 1-Click Copy Deep Links */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-semibold text-[#065F46]">
+                On-Device AI (Chrome Gemini Nano 4 — $0)
+              </p>
+              <a
+                href="https://developer.chrome.com/docs/ai/built-in"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#059669] underline-offset-2 hover:underline"
+              >
+                <span>Chrome AI Docs</span>
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-[#5A5F6D]">
+              Chrome blocks direct <code>chrome://</code> links from web pages — click any button
+              below to copy its exact URL, then paste into a new tab (<code>Ctrl+T</code> →{' '}
+              <code>Ctrl+V</code>) and relaunch Chrome:
             </p>
-            <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-[#4B505C]">
-              <li>
-                Open <code className="rounded bg-[#FFFFFF] px-1 py-0.5 text-[#14161B]">chrome://flags</code> in Chrome Desktop (v139+).
-              </li>
-              <li>
-                Enable <strong>ALL 3 flags</strong>: <strong>Gemma 4 for Built-in AI</strong> (
-                <code className="rounded bg-[#FFFFFF] px-1 py-0.5 text-[#14161B]">#gemma4-for-built-in-ai</code>),{' '}
-                <code className="rounded bg-[#FFFFFF] px-1 py-0.5 text-[#14161B]">#prompt-api-for-gemini-nano-multimodal-input</code> (or{' '}
-                <code className="rounded bg-[#FFFFFF] px-1 py-0.5 text-[#14161B]">#prompt-api-for-gemini-nano</code>), and set{' '}
-                <code className="rounded bg-[#FFFFFF] px-1 py-0.5 text-[#14161B]">#optimization-guide-on-device-model</code> to{' '}
-                <strong>Enabled BypassPerfRequirement</strong> — then relaunch Chrome.
-              </li>
-              <li>
-                Check <code className="rounded bg-[#FFFFFF] px-1 py-0.5 text-[#14161B]">chrome://on-device-internals</code> (needs ~22 GB free disk), then click{' '}
-                <strong>Download / Scan Locally</strong> here.
-              </li>
-            </ol>
+
+            <div className="grid grid-cols-1 gap-1.5">
+              {CHROME_FLAG_SHORTCUTS.map((item) => {
+                const isCopied = copiedId === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleCopyShortcut(item.id, item.url)}
+                    className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-colors duration-200 ease-editorial ${
+                      isCopied
+                        ? 'border-[#059669] bg-[#ECFDF5] text-[#065F46]'
+                        : 'border-[#DDD7CB] bg-[#FFFFFF] text-[#14161B] hover:border-[#059669]/60 hover:bg-[#FAF9F6]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <span className="block truncate text-[11px] font-semibold">
+                        {item.label}{' '}
+                        <span className="font-normal text-[#5A5F6D]">→ {item.setting}</span>
+                      </span>
+                      <span className="block truncate font-mono text-[10px] text-[#6B707D]">
+                        {item.url}
+                      </span>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#E5E0D6] bg-[#F7F5F0] px-2 py-0.5 text-[10px] font-semibold">
+                      {isCopied ? (
+                        <>
+                          <Check className="h-3 w-3 text-[#059669]" aria-hidden="true" />
+                          <span>Copied!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3 text-[#5A5F6D]" aria-hidden="true" />
+                          <span>Copy URL</span>
+                        </>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <div>
-            <p className="font-semibold text-[#075985]">
-              Enable Real Cloud Deep Audit (Firebase Spark Free — $0)
-            </p>
-            <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[11px] leading-relaxed text-[#4B505C]">
-              <li>
-                Copy <code className="rounded bg-[#FFFFFF] px-1 py-0.5 text-[#14161B]">.env.example</code> →{' '}
-                <code className="rounded bg-[#FFFFFF] px-1 py-0.5 text-[#14161B]">.env</code> and paste your free Firebase
-                Spark web config (no credit card required).
-              </li>
-              <li>
-                Enable Firebase AI Logic (Gemini Developer API) + App Check debug token in Firebase
-                Console.
-              </li>
-              <li>
-                Click <strong>Approve &amp; Run Cloud Deep Audit</strong> to receive
-                structured Gemini risk scoring &amp; negotiation counter-proposals.
-              </li>
-            </ol>
+
+          {/* Column 2: Cloud AI with Direct Clickable Hyperlinks */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-semibold text-[#075985]">
+                Cloud Deep Audit (Firebase Spark Free — $0)
+              </p>
+              <a
+                href="https://console.firebase.google.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-md border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 text-[11px] font-semibold text-[#075985] transition-colors hover:bg-[#E0F2FE]"
+              >
+                <span>Open Firebase Console</span>
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            </div>
+
+            {props.appCheckStatus === 'active_debug_dev' ||
+            props.appCheckStatus === 'active_recaptcha' ? (
+              <div className="rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] p-2.5 text-[11px] text-[#065F46]">
+                <strong>Connected &amp; Ready:</strong> Firebase AI Logic + App Check are active.
+                Review your masked document and click <strong>Approve &amp; Run Cloud Deep Audit</strong>.
+              </div>
+            ) : (
+              <>
+                <p className="text-[11px] leading-relaxed text-[#5A5F6D]">
+                  Hosted deployments come pre-connected. For local self-hosting without a credit
+                  card:
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  <a
+                    href="https://console.firebase.google.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#DDD7CB] bg-[#FFFFFF] px-2.5 py-1.5 text-[11px] font-semibold text-[#14161B] transition-colors hover:border-[#0284C7] hover:text-[#075985]"
+                  >
+                    <span>1. Create Free Spark Project</span>
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                  <a
+                    href="https://firebase.google.com/docs/ai-logic/get-started"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#DDD7CB] bg-[#FFFFFF] px-2.5 py-1.5 text-[11px] font-semibold text-[#14161B] transition-colors hover:border-[#0284C7] hover:text-[#075985]"
+                  >
+                    <span>2. Enable AI Logic</span>
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                  <a
+                    href="https://firebase.google.com/docs/app-check"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#DDD7CB] bg-[#FFFFFF] px-2.5 py-1.5 text-[11px] font-semibold text-[#14161B] transition-colors hover:border-[#0284C7] hover:text-[#075985]"
+                  >
+                    <span>3. App Check</span>
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopyShortcut('env-cmd', 'cp .env.example .env')}
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#DDD7CB] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-[11px] text-[#14161B] transition-colors hover:border-[#0284C7]"
+                >
+                  <span>cp .env.example .env</span>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-sans font-semibold text-[#075985]">
+                    {copiedId === 'env-cmd' ? (
+                      <>
+                        <Check className="h-3 w-3 text-[#059669]" aria-hidden="true" />
+                        Copied!
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" aria-hidden="true" />
+                        Copy
+                      </>
+                    )}
+                  </span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       )}
