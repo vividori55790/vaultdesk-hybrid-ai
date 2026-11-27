@@ -1,19 +1,27 @@
 import { useEffect, useRef } from 'react';
-import { FileCheck2, ShieldAlert, Trash2, X } from 'lucide-react';
+import { ArrowRight, FileCheck2, ShieldAlert, Trash2, X } from 'lucide-react';
 import { HONEST_BOUNDARY_NOTICE, NON_ADVICE_DISCLAIMER } from '../lib/schemas';
 
 export interface ComplianceModalProps {
   readonly isOpen: boolean;
+  readonly mode?: 'info' | 'consent_gate';
   readonly onClose: () => void;
+  readonly onAccept?: () => void;
   readonly onWipeSession: () => void;
 }
 
 export function ComplianceModal(props: ComplianceModalProps): React.JSX.Element | null {
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const acceptBtnRef = useRef<HTMLButtonElement | null>(null);
+  const isConsentGate = props.mode === 'consent_gate';
 
   useEffect(() => {
     if (!props.isOpen) return;
-    closeBtnRef.current?.focus();
+    if (isConsentGate) {
+      acceptBtnRef.current?.focus();
+    } else {
+      closeBtnRef.current?.focus();
+    }
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         props.onClose();
@@ -21,7 +29,7 @@ export function ComplianceModal(props: ComplianceModalProps): React.JSX.Element 
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [props.isOpen, props.onClose]);
+  }, [props.isOpen, props.onClose, isConsentGate]);
 
   if (!props.isOpen) {
     return null;
@@ -111,29 +119,56 @@ export function ComplianceModal(props: ComplianceModalProps): React.JSX.Element 
               <code className="rounded bg-[#FFFFFF] px-1 text-[#14161B]">PRIVACY.md</code>). Independent open-source hackathon
               project; not officially endorsed by Google or Firebase.
             </p>
+            <p className="mt-2 font-medium text-[#14161B]">
+              By continuing to use VaultDesk, you acknowledge and agree to this Privacy Notice, AI
+              Transparency disclosure, and Non-Advice terms.
+            </p>
           </div>
         </div>
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#E8E4DB] pt-4">
-          <button
-            type="button"
-            onClick={() => {
-              props.onWipeSession();
-              props.onClose();
-            }}
-            className="inline-flex h-9 items-center gap-2 rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-3.5 text-xs font-semibold text-[#9F1239] transition-colors duration-200 ease-editorial hover:bg-[#FFE4E6]"
-          >
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
-            Wipe Session Memory Now
-          </button>
+          {isConsentGate ? (
+            <>
+              <button
+                type="button"
+                onClick={props.onClose}
+                className="inline-flex h-10 items-center rounded-xl border border-[#D4CFC4] bg-[#F7F5F0] px-4 text-xs font-semibold text-[#3F4450] transition-colors duration-200 ease-editorial hover:bg-[#ECE8DF] hover:text-[#14161B]"
+              >
+                Cancel
+              </button>
+              <button
+                ref={acceptBtnRef}
+                type="button"
+                onClick={() => props.onAccept?.()}
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#047857] px-5 text-xs font-semibold text-[#FFFFFF] shadow-sm transition-colors duration-200 ease-editorial hover:bg-[#065F46]"
+              >
+                <span>Agree &amp; Continue</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  props.onWipeSession();
+                  props.onClose();
+                }}
+                className="inline-flex h-9 items-center gap-2 rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-3.5 text-xs font-semibold text-[#9F1239] transition-colors duration-200 ease-editorial hover:bg-[#FFE4E6]"
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Wipe Session Memory Now
+              </button>
 
-          <button
-            type="button"
-            onClick={props.onClose}
-            className="inline-flex h-9 items-center rounded-xl bg-[#047857] px-4 text-xs font-semibold text-[#FFFFFF] transition-colors duration-200 ease-editorial hover:bg-[#065F46]"
-          >
-            Understood &amp; Close
-          </button>
+              <button
+                type="button"
+                onClick={props.onClose}
+                className="inline-flex h-9 items-center rounded-xl bg-[#047857] px-4 text-xs font-semibold text-[#FFFFFF] transition-colors duration-200 ease-editorial hover:bg-[#065F46]"
+              >
+                Understood &amp; Close
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

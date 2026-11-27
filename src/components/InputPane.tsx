@@ -178,23 +178,23 @@ export function InputPane(props: InputPaneProps): React.JSX.Element {
             onDragLeave={() => setIsDragging(false)}
             onDrop={handleDrop}
             onClick={() => fileInputRef.current?.click()}
-            className={`group flex flex-1 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-8 text-center transition-all duration-200 ease-editorial ${
+            className={`group flex min-h-[300px] flex-1 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-all duration-200 ease-editorial sm:px-12 sm:py-14 ${
               isDragging || draggingSampleId !== null
                 ? 'scale-[1.005] border-[#059669] bg-[#ECFDF5] ring-4 ring-[#059669]/15'
                 : 'border-[#CFC9BC] bg-[#FAFAF7] hover:border-[#059669]/70 hover:bg-[#F5F9F7]'
             }`}
           >
             <div
-              className={`flex h-14 w-14 items-center justify-center rounded-2xl border transition-transform duration-200 ease-editorial ${
+              className={`flex h-16 w-16 items-center justify-center rounded-2xl border transition-transform duration-200 ease-editorial ${
                 isDragging || draggingSampleId !== null
                   ? 'scale-110 border-[#059669] bg-[#059669] text-[#FFFFFF] shadow-md'
                   : 'border-[#059669]/25 bg-[#ECFDF5] text-[#059669] group-hover:scale-105'
               }`}
             >
-              <UploadCloud className="h-7 w-7" aria-hidden="true" />
+              <UploadCloud className="h-8 w-8" aria-hidden="true" />
             </div>
 
-            <p className="mt-4 text-base font-bold tracking-tight text-[#14161B]">
+            <p className="font-editorial mt-5 text-xl font-semibold tracking-tight text-[#14161B] sm:text-2xl">
               {draggingSampleLabel !== null
                 ? `Drop here to open "${draggingSampleLabel}"`
                 : isDragging
@@ -202,7 +202,7 @@ export function InputPane(props: InputPaneProps): React.JSX.Element {
                   : 'Drop a file here, or click to upload'}
             </p>
 
-            <p className="mt-1 text-xs text-[#5A5F6D]">
+            <p className="mt-1.5 text-xs text-[#5A5F6D] sm:text-sm">
               Supports <span className="font-mono font-semibold text-[#14161B]">.txt</span>,{' '}
               <span className="font-mono font-semibold text-[#14161B]">.md</span>,{' '}
               <span className="font-mono font-semibold text-[#14161B]">.png</span>,{' '}

@@ -14,8 +14,15 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
     expect(screen.getByText(/Raw PII Sent: 0 B · Image Sent: 0 B/i)).toBeInTheDocument();
     expect(screen.getByText(/without leaking private data/i)).toBeInTheDocument();
 
-    // Enter workspace via unified Start CTA — centered Upload Dropzone appears first (no blank wall of textarea)
+    // First-use Privacy Notice & AI Transparency consent gate appears before entering workspace
+    expect(screen.getByText(/By using this service, you agree to our/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Start Analyzing a Document/i }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: /Privacy Notice, AI Transparency & Governance/i }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Agree & Continue/i }));
+
     expect(screen.getByRole('tab', { name: /1\. Document/i })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -70,6 +77,7 @@ describe('VaultDesk Workbench UI & Compliance Integration', () => {
     await screen.findByText(/App Check: Needs \.env/i);
 
     fireEvent.click(screen.getByRole('button', { name: /Start Analyzing a Document/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Agree & Continue/i }));
     fireEvent.click(screen.getByRole('button', { name: /Receipt PNG/i }));
 
     await waitFor(() => {

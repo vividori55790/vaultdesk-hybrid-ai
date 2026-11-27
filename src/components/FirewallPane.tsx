@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
+  Check,
   Cloud,
   Code2,
   Columns2,
@@ -15,8 +16,12 @@ import {
   Sparkles,
   Tag,
   X,
+  XCircle,
 } from 'lucide-react';
-import { type SemanticRedactionSuggestion } from '../lib/hybridRouter';
+import {
+  type OnDeviceProgressEvent,
+  type SemanticRedactionSuggestion,
+} from '../lib/hybridRouter';
 import {
   type DiffSegment,
   type FirewallSession,
@@ -109,7 +114,12 @@ export interface FirewallPaneProps {
   readonly aiMaskSuggestions: readonly SemanticRedactionSuggestion[];
   readonly aiMaskSource: 'on_device_ai' | 'local_heuristic' | null;
   readonly isSuggestingMasks: boolean;
+  readonly maskPhase?: OnDeviceProgressEvent['phase'] | null;
+  readonly maskPhaseDetail?: string;
+  readonly maskStreamText?: string;
+  readonly maskElapsedSeconds?: number;
   readonly onSuggestAiMasks: () => void;
+  readonly onCancelSuggestMasks?: () => void;
   readonly onAddManualTerm: (term: string, category?: PiiCategory) => void;
   readonly onRemoveManualTerm: (term: string) => void;
   readonly onToggleToken: (token: string) => void;
@@ -429,8 +439,103 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
           </button>
         </form>
 
-        {/* Local AI Semantic Mask Suggestions */}
-        {props.aiMaskSuggestions.length > 0 && (
+        {/* Animated Live On-Device AI Mask Scanner Progress (Never leaves user guessing!) */}
+        {props.isSuggestingMasks && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="dossier-enter mt-2.5 space-y-2.5 rounded-xl border border-[#0284C7]/50 bg-[#F8FCFF] p-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="led-beacon h-2 w-2 rounded-full bg-[#0284C7]" />
+                <span className="text-xs font-bold text-[#0C4A6E]">
+                  On-Device AI Scanning for Hidden Entities (0 B Cloud)
+                </span>
+                <span className="rounded-full border border-[#BAE6FD] bg-[#FFFFFF] px-2 py-0.5 font-mono text-[10px] font-bold text-[#0369A1]">
+                  {(props.maskElapsedSeconds ?? 0).toFixed(1)}s
+                </span>
+              </div>
+              {props.onCancelSuggestMasks && (
+                <button
+                  type="button"
+                  onClick={props.onCancelSuggestMasks}
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#FECDD3] bg-[#FFF1F2] px-2.5 text-[10px] font-semibold text-[#9F1239] hover:bg-[#FFE4E6]"
+                >
+                  <XCircle className="h-3 w-3" aria-hidden="true" />
+                  Cancel
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: 'load', label: '1. Load Local GPU', idx: 0 },
+                  { id: 'scan', label: '2. Scan Masked Doc', idx: 1 },
+                  { id: 'verify', label: '3. Verify Exact Matches', idx: 2 },
+                ] as const
+              ).map((st) => {
+                const activeIdx =
+                  props.maskPhase === 'validating'
+                    ? 2
+                    : props.maskPhase === 'prefill' || props.maskPhase === 'generating'
+                      ? 1
+                      : 0;
+                const done = st.idx < activeIdx;
+                const active = st.idx === activeIdx;
+                return (
+                  <div
+                    key={st.id}
+                    className={`relative overflow-hidden rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-all ${
+                      active
+                        ? 'border-[#0284C7] bg-[#FFFFFF] text-[#0C4A6E] shadow-2xs ring-1 ring-[#0284C7]/20'
+                        : done
+                          ? 'border-[#059669]/40 bg-[#ECFDF5] text-[#065F46]'
+                          : 'border-[#E2DDD3] bg-[#F7F5F0]/70 text-[#6B707D]'
+                    }`}
+                  >
+                    {active && <div className="hero-scan-beam" aria-hidden="true" />}
+                    <span className="inline-flex items-center gap-1.5">
+                      {done ? (
+                        <Check className="h-3 w-3 text-[#059669]" aria-hidden="true" />
+                      ) : active ? (
+                        <Loader2 className="h-3 w-3 animate-spin text-[#0284C7]" aria-hidden="true" />
+                      ) : (
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#CFC9BC]" />
+                      )}
+                      <span>{st.label}</span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <p className="text-[11px] text-[#075985]">
+              {props.maskPhaseDetail || 'Scanning document strictly inside your browser GPU…'}
+            </p>
+
+            {props.maskStreamText && props.maskStreamText.trim().length > 0 && (
+              <pre className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-[#BAE6FD] bg-[#FFFFFF] p-2 font-mono text-[10px] text-[#14161B]">
+                {props.maskStreamText}
+              </pre>
+            )}
+          </div>
+        )}
+
+        {/* Local AI Semantic Mask Suggestions (or clean 0-found completion badge) */}
+        {!props.isSuggestingMasks && props.aiMaskSource !== null && props.aiMaskSuggestions.length === 0 && (
+          <p className="dossier-enter mt-2 inline-flex items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-[11px] font-medium text-[#065F46]">
+            <Check className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
+            <span>
+              {props.aiMaskSource === 'on_device_ai'
+                ? 'On-Device AI scan complete — no additional unmasked entities found.'
+                : 'Local entity scan complete — no additional unmasked entities found.'}
+            </span>
+          </p>
+        )}
+
+        {!props.isSuggestingMasks && props.aiMaskSuggestions.length > 0 && (
           <div className="dossier-enter mt-2.5 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF]/80 p-2.5">
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[#075985]">
@@ -666,12 +771,12 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
         )
       )}
 
-      {/* Bounded Scrollable Payload Inspector Body (Scales cleanly up to 9,216 tokens) */}
+      {/* Adaptive Viewport-Scaling Payload Inspector Body (Scales cleanly up to 9,216 tokens) */}
       <div
         ref={inspectorRef}
         onMouseUp={handleInspectSelection}
         onKeyUp={handleInspectSelection}
-        className="mt-2 max-h-[52vh] min-h-[240px] flex-1 overflow-y-auto rounded-xl border border-[#DDD7CB] bg-[#FAFAF7] p-4"
+        className="mt-2 max-h-[64vh] min-h-[280px] flex-1 overflow-y-auto rounded-xl border border-[#DDD7CB] bg-[#FAFAF7] p-5"
       >
         {props.session.rawText.trim().length === 0 ? (
           <div className="flex h-48 items-center justify-center text-center text-xs text-[#5A5F6D]">
@@ -848,10 +953,13 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
           </button>
         </div>
 
-        <p className="text-[10px] leading-snug text-[#5A5F6D]">
-          <strong className="text-[#3F4450]">Gemini Unpaid Tier Notice:</strong> Free-tier cloud
-          prompts (outside EEA/UK/CH) may be used by Google for product improvement. Only masked
-          text above is sent.
+        <p className="text-[11px] leading-snug text-[#5A5F6D]">
+          <strong className="text-[#065F46]">Why mask?</strong> Pure{' '}
+          <strong>On-Device AI</strong> stays 100% on your PC (masking is optional for local-only
+          use, helpful for bias-free review &amp; safe exports). For{' '}
+          <strong className="text-[#075985]">Cloud Deep Audit</strong>, masking is{' '}
+          <strong>mandatory</strong> because only the masked text above leaves your browser (free
+          Gemini tier outside EEA/UK/CH may be used for product improvement).
         </p>
       </div>
     </section>

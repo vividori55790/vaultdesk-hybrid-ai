@@ -170,11 +170,11 @@ export function HeroPrivacyShowcase(props: HeroPrivacyShowcaseProps): React.JSX.
   return (
     <div
       aria-label="Continuous 3D demonstration of VaultDesk masking diverse private documents locally before On-Device AI / LLM generates an audit report"
-      className="hero-3d-stage relative mt-6 px-1 py-2"
+      className="hero-3d-stage relative mx-auto mt-7 w-full max-w-[1260px] px-1 py-2"
     >
       {/* Top Scenario Switcher Dots + Pause Toggle */}
-      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {SCENARIOS.map((item, idx) => {
             const active = idx === scenarioIdx;
             return (
@@ -185,10 +185,10 @@ export function HeroPrivacyShowcase(props: HeroPrivacyShowcaseProps): React.JSX.
                   setScenarioIdx(idx);
                   setBeat(isPaused ? 3 : 0);
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition-all duration-200 ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-all duration-200 ${
                   active
-                    ? 'border-[#14161B] bg-[#14161B] text-[#FFFFFF]'
-                    : 'border-[#DDD7CB] bg-[#FFFFFF]/80 text-[#5A5F6D] hover:border-[#14161B]/40 hover:text-[#14161B]'
+                    ? 'border-[#14161B] bg-[#14161B] text-[#FFFFFF] shadow-xs'
+                    : 'border-[#DDD7CB] bg-[#FFFFFF]/90 text-[#5A5F6D] hover:border-[#14161B]/40 hover:text-[#14161B]'
                 }`}
               >
                 <span
@@ -211,56 +211,56 @@ export function HeroPrivacyShowcase(props: HeroPrivacyShowcaseProps): React.JSX.
             });
           }}
           aria-label={isPaused ? 'Resume animation' : 'Pause animation'}
-          className="inline-flex items-center gap-1 rounded-md border border-[#DDD7CB] bg-[#FFFFFF]/90 px-2 py-0.5 text-[10px] font-semibold text-[#4B505C] transition-colors hover:border-[#14161B] hover:text-[#14161B]"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#DDD7CB] bg-[#FFFFFF]/90 px-2.5 py-1 text-[11px] font-semibold text-[#4B505C] transition-colors hover:border-[#14161B] hover:text-[#14161B]"
         >
           {isPaused ? (
             <>
-              <Play className="h-2.5 w-2.5" aria-hidden="true" />
+              <Play className="h-3 w-3" aria-hidden="true" />
               Play
             </>
           ) : (
             <>
-              <Pause className="h-2.5 w-2.5" aria-hidden="true" />
+              <Pause className="h-3 w-3" aria-hidden="true" />
               Pause
             </>
           )}
         </button>
       </div>
 
-      {/* 3D Layered 3-Part Stage: [Stacked Raw + Shield Cards] -> [Animated AI/LLM Bridge] -> [Generated Report] */}
-      <div className="grid grid-cols-1 items-center gap-5 md:grid-cols-[1.12fr_auto_1.05fr]">
+      {/* Expansive Adaptive 3-Part Stage: [Stacked Raw + Shield Cards] -> [Animated AI/LLM Bridge] -> [Generated Report] */}
+      <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-[1.15fr_auto_1.1fr] lg:gap-10">
         {/* LEFT: 3D Layered Dossier Stack (Cycling Tilted Raw Doc Behind + Masked Shield Front) */}
-        <div className="relative mx-auto w-full max-w-[360px] pb-3 pt-1">
+        <div className="relative mx-auto w-full max-w-[440px] pb-3.5 pt-1.5">
           {/* BACK LAYER: Raw Private Document (Tilted diagonally, swaps smoothly each cycle) */}
           <div
             key={`back-${scenario.id}`}
-            className={`dossier-enter relative rounded-xl border p-3.5 transition-all duration-500 ease-editorial ${
+            className={`dossier-enter relative rounded-2xl border p-4 transition-all duration-500 ease-editorial sm:p-5 ${
               isMasked
-                ? '-translate-x-1.5 -translate-y-1.5 -rotate-3 border-[#FDA4AF]/80 bg-[#FFF5F5]/95 opacity-80 shadow-[0_6px_16px_rgba(159,18,57,0.08)]'
-                : 'rotate-0 border-[#D4CFC4] bg-[#FFFFFF] shadow-[0_10px_24px_rgba(20,22,27,0.08)]'
+                ? '-translate-x-2 -translate-y-2 -rotate-3 border-[#FDA4AF]/80 bg-[#FFF5F5]/95 opacity-80 shadow-[0_8px_22px_rgba(159,18,57,0.09)]'
+                : 'rotate-0 border-[#D4CFC4] bg-[#FFFFFF] shadow-[0_14px_30px_rgba(20,22,27,0.09)]'
             }`}
           >
-            <div className="flex items-center justify-between gap-2 pb-2">
-              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#3F4450]">
-                <Lock className="h-3 w-3 text-[#059669]" aria-hidden="true" />
+            <div className="flex items-center justify-between gap-2 pb-2.5">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-[#3F4450]">
+                <Lock className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
                 {scenario.domain}
               </span>
-              <span className="rounded-full bg-[#FFE4E6] px-2 py-0.5 text-[10px] font-bold text-[#9F1239]">
+              <span className="rounded-full bg-[#FFE4E6] px-2.5 py-0.5 text-[10px] font-bold text-[#9F1239]">
                 Raw PII
               </span>
             </div>
 
-            <div className="space-y-1.5 border-t border-[#ECE8DF] pt-2 font-mono text-[11px]">
+            <div className="space-y-2 border-t border-[#ECE8DF] pt-3 font-mono text-xs">
               {scenario.rows.map((row) => (
                 <div key={`raw-${row.key}`} className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] text-[#6B707D]">{row.key}</span>
+                  <span className="text-[11px] text-[#6B707D]">{row.key}</span>
                   <span
-                    className={`truncate rounded px-1.5 py-0.5 font-semibold ${
+                    className={`truncate rounded px-2 py-0.5 font-semibold ${
                       row.kind === 'pii'
                         ? 'bg-[#FFE4E6] text-[#9F1239]'
                         : row.kind === 'semantic'
                           ? 'bg-[#FEF3C7] text-[#92400E]'
-                          : 'bg-[#F7F5F0] font-sans text-[10px] text-[#14161B]'
+                          : 'bg-[#F7F5F0] font-sans text-xs text-[#14161B]'
                     }`}
                   >
                     {row.raw}
@@ -274,35 +274,35 @@ export function HeroPrivacyShowcase(props: HeroPrivacyShowcaseProps): React.JSX.
           {isMasked && (
             <div
               key={`front-${scenario.id}`}
-              className="hero-card-stack-front absolute inset-0 overflow-hidden rounded-xl border border-[#059669]/65 bg-[#FFFFFF] p-3.5 shadow-[0_18px_36px_rgba(20,22,27,0.14),0_2px_6px_rgba(5,150,105,0.12)]"
+              className="hero-card-stack-front absolute inset-0 overflow-hidden rounded-2xl border border-[#059669]/65 bg-[#FFFFFF] p-4 shadow-[0_22px_44px_rgba(20,22,27,0.15),0_2px_8px_rgba(5,150,105,0.12)] sm:p-5"
             >
               {isScanning && <div className="hero-scan-beam" aria-hidden="true" />}
 
-              <div className="flex items-center justify-between gap-2 pb-2">
-                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#065F46]">
-                  <ShieldCheck className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
+              <div className="flex items-center justify-between gap-2 pb-2.5">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-[#065F46]">
+                  <ShieldCheck className="h-4 w-4 text-[#059669]" aria-hidden="true" />
                   Shielded Layer
                 </span>
-                <span className="rounded-full bg-[#D1FAE5] px-2 py-0.5 text-[10px] font-bold text-[#065F46]">
+                <span className="rounded-full bg-[#D1FAE5] px-2.5 py-0.5 text-[10px] font-bold text-[#065F46]">
                   0 B PII
                 </span>
               </div>
 
-              <div className="space-y-1.5 border-t border-[#ECE8DF] pt-2 font-mono text-[11px]">
+              <div className="space-y-2 border-t border-[#ECE8DF] pt-3 font-mono text-xs">
                 {scenario.rows.map((row) => (
                   <div key={`mask-${row.key}`} className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] text-[#6B707D]">{row.key}</span>
+                    <span className="text-[11px] text-[#6B707D]">{row.key}</span>
                     {row.kind === 'pii' ? (
-                      <span className="ink-wipe rounded bg-[#18181B] px-1.5 py-0.5 font-semibold text-[#FFFFFF]">
+                      <span className="ink-wipe rounded bg-[#18181B] px-2 py-0.5 font-semibold text-[#FFFFFF]">
                         {row.masked}
                       </span>
                     ) : row.kind === 'semantic' ? (
-                      <span className="ink-wipe rounded border border-[#6366F1]/40 bg-[#EEF2FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#3730A3]">
+                      <span className="ink-wipe rounded border border-[#6366F1]/40 bg-[#EEF2FF] px-2 py-0.5 text-[11px] font-semibold text-[#3730A3]">
                         {row.masked}
                       </span>
                     ) : (
                       <span
-                        className={`truncate rounded px-1.5 py-0.5 font-sans text-[10px] font-semibold transition-colors duration-300 ${
+                        className={`truncate rounded px-2 py-0.5 font-sans text-xs font-semibold transition-colors duration-300 ${
                           isResolved
                             ? 'bg-[#FEF3C7] text-[#92400E]'
                             : 'bg-[#F7F5F0] text-[#14161B]'
@@ -321,17 +321,17 @@ export function HeroPrivacyShowcase(props: HeroPrivacyShowcaseProps): React.JSX.
         {/* CENTER: Animated AI / LLM Processing Bridge */}
         <div className="flex flex-row items-center justify-center gap-2 md:flex-col">
           <div
-            className={`relative flex flex-col items-center gap-1 rounded-2xl border px-3 py-2.5 text-center transition-all duration-300 ease-editorial ${
+            className={`relative flex flex-col items-center gap-1.5 rounded-2xl border px-4 py-3.5 text-center transition-all duration-300 ease-editorial ${
               isAiRunning
-                ? 'scale-105 border-[#0284C7] bg-[#F0F9FF] shadow-[0_8px_24px_rgba(2,132,199,0.22)] ring-2 ring-[#0284C7]/25'
+                ? 'scale-105 border-[#0284C7] bg-[#F0F9FF] shadow-[0_10px_28px_rgba(2,132,199,0.22)] ring-2 ring-[#0284C7]/25'
                 : isResolved
-                  ? 'border-[#059669]/60 bg-[#ECFDF5] shadow-xs'
-                  : 'border-[#DDD7CB] bg-[#FFFFFF]'
+                  ? 'border-[#059669]/60 bg-[#ECFDF5] shadow-sm'
+                  : 'border-[#DDD7CB] bg-[#FFFFFF] shadow-2xs'
             }`}
           >
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <span
-                className={`flex h-7 w-7 items-center justify-center rounded-xl transition-colors duration-300 ${
+                className={`flex h-9 w-9 items-center justify-center rounded-xl transition-colors duration-300 ${
                   isAiRunning
                     ? 'bg-[#0284C7] text-[#FFFFFF]'
                     : isResolved
@@ -340,9 +340,9 @@ export function HeroPrivacyShowcase(props: HeroPrivacyShowcaseProps): React.JSX.
                 }`}
               >
                 {isAiRunning ? (
-                  <Sparkles className="h-3.5 w-3.5 animate-pulse" aria-hidden="true" />
+                  <Sparkles className="h-4 w-4 animate-pulse" aria-hidden="true" />
                 ) : (
-                  <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Cpu className="h-4 w-4" aria-hidden="true" />
                 )}
               </span>
               <ArrowRight
@@ -357,10 +357,10 @@ export function HeroPrivacyShowcase(props: HeroPrivacyShowcaseProps): React.JSX.
               />
             </div>
 
-            <span className="font-mono text-[10px] font-bold tracking-tight text-[#14161B]">
+            <span className="font-mono text-[11px] font-bold tracking-tight text-[#14161B]">
               Local AI / LLM
             </span>
-            <span className="text-[9px] font-medium text-[#5A5F6D]">
+            <span className="text-[10px] font-medium text-[#5A5F6D]">
               {isAiRunning ? 'Analyzing…' : 'Nano · Cloud'}
             </span>
           </div>
@@ -368,59 +368,61 @@ export function HeroPrivacyShowcase(props: HeroPrivacyShowcaseProps): React.JSX.
 
         {/* RIGHT: Elevated 3D Generated Audit Report Card */}
         <div
-          className={`flex min-h-[172px] flex-col justify-between rounded-xl border p-4 transition-all duration-500 ease-editorial ${
+          className={`mx-auto flex min-h-[214px] w-full max-w-[440px] flex-col justify-between rounded-2xl border p-5 transition-all duration-500 ease-editorial ${
             isResolved
-              ? '-translate-y-0.5 border-[#0284C7] bg-[#FFFFFF] shadow-[0_16px_32px_rgba(2,132,199,0.14)]'
+              ? '-translate-y-0.5 border-[#0284C7] bg-[#FFFFFF] shadow-[0_20px_40px_rgba(2,132,199,0.14)]'
               : isCrossingWall
-                ? 'border-[#BAE6FD] bg-[#F0F9FF]/80 shadow-sm'
-                : 'border-dashed border-[#D4CFC4] bg-[#FAF9F6]'
+                ? 'border-[#BAE6FD] bg-[#F0F9FF]/85 shadow-sm'
+                : 'border-dashed border-[#D4CFC4] bg-[#FFFFFF]/70'
           }`}
         >
-          <div className="flex items-center justify-between gap-2 border-b border-[#ECE8DF] pb-2">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#075985]">
-              <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
+          <div className="flex items-center justify-between gap-2 border-b border-[#ECE8DF] pb-2.5">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-[#075985]">
+              <FileCheck2 className="h-4 w-4" aria-hidden="true" />
               Generated Report
             </span>
             {isResolved && (
               <span
-                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
                   scenario.reportTone === 'amber'
                     ? 'border-[#FCD34D] bg-[#FEF3C7] text-[#92400E]'
                     : 'border-[#7DD3FC] bg-[#E0F2FE] text-[#075985]'
                 }`}
               >
-                <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
+                <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                 {scenario.reportBadge}
               </span>
             )}
           </div>
 
           {!isCrossingWall ? (
-            <div className="my-auto flex flex-col items-center justify-center gap-1.5 py-4 text-center">
-              <span className="h-1.5 w-16 rounded-full bg-[#E5E0D6]" />
-              <span className="text-[10px] text-[#6B707D]">Waiting for shielded text…</span>
+            <div className="my-auto flex flex-col items-center justify-center gap-2 py-6 text-center">
+              <span className="h-1.5 w-20 rounded-full bg-[#E5E0D6]" />
+              <span className="text-xs text-[#6B707D]">Waiting for shielded text…</span>
             </div>
           ) : !isResolved ? (
-            <div className="my-auto space-y-2 py-3">
-              <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold text-[#0369A1]">
-                <Sparkles className="h-3 w-3 animate-pulse" aria-hidden="true" />
+            <div className="my-auto space-y-2.5 py-4">
+              <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-[#0369A1]">
+                <Sparkles className="h-3.5 w-3.5 animate-pulse" aria-hidden="true" />
                 <span>LLM generating risk report…</span>
               </div>
-              <div className="h-2 w-4/5 animate-pulse rounded-full bg-[#BAE6FD]" />
-              <div className="h-2 w-3/5 animate-pulse rounded-full bg-[#E0F2FE]" />
+              <div className="h-2.5 w-4/5 animate-pulse rounded-full bg-[#BAE6FD]" />
+              <div className="h-2.5 w-3/5 animate-pulse rounded-full bg-[#E0F2FE]" />
             </div>
           ) : (
-            <div key={`report-${scenario.id}`} className="dossier-enter mt-2 space-y-1.5">
-              <p className="text-xs font-bold text-[#14161B]">{scenario.reportTitle}</p>
-              <ul className="space-y-1 text-[11px] text-[#3F4450]">
+            <div key={`report-${scenario.id}`} className="dossier-enter mt-3 space-y-2">
+              <p className="font-editorial text-base font-semibold text-[#14161B]">
+                {scenario.reportTitle}
+              </p>
+              <ul className="space-y-1.5 text-xs text-[#3F4450]">
                 {scenario.reportLines.map((line) => (
-                  <li key={line} className="flex items-start gap-1.5">
-                    <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#059669]" />
+                  <li key={line} className="flex items-start gap-2">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#059669]" />
                     <span>{line}</span>
                   </li>
                 ))}
               </ul>
-              <span className="inline-block pt-1 font-mono text-[10px] font-semibold text-[#065F46]">
+              <span className="inline-block pt-1.5 font-mono text-[11px] font-semibold text-[#065F46]">
                 ✓ AI-Generated · 0 B raw PII leaked
               </span>
             </div>
@@ -429,7 +431,7 @@ export function HeroPrivacyShowcase(props: HeroPrivacyShowcaseProps): React.JSX.
       </div>
 
       {/* Smooth Continuous Beat Progress Bar */}
-      <div className="mt-4 h-1 w-full overflow-hidden rounded-full bg-[#E5E0D6]" aria-hidden="true">
+      <div className="mt-6 h-1 w-full overflow-hidden rounded-full bg-[#E5E0D6]" aria-hidden="true">
         <div
           className="h-full rounded-full bg-[#059669] transition-all duration-700 ease-editorial"
           style={{ width: beat === 0 ? '22%' : beat === 1 ? '54%' : beat === 2 ? '82%' : '100%' }}

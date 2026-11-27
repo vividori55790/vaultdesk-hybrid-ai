@@ -134,6 +134,10 @@ function VaultDeskWorkbench(): React.JSX.Element {
   >([]);
   const [aiMaskSource, setAiMaskSource] = useState<'on_device_ai' | 'local_heuristic' | null>(null);
   const [isSuggestingMasks, setIsSuggestingMasks] = useState(false);
+  const [maskPhase, setMaskPhase] = useState<OnDeviceProgressEvent['phase'] | null>(null);
+  const [maskPhaseDetail, setMaskPhaseDetail] = useState('');
+  const [maskStreamText, setMaskStreamText] = useState('');
+  const [maskElapsedSeconds, setMaskElapsedSeconds] = useState(0);
   const [disabledTokens, setDisabledTokens] = useState<Set<string>>(() => new Set());
   const [deSpecificityShield, setDeSpecificityShield] = useState(false);
   const [imageArtifact, setImageArtifact] = useState<ValidatedImageArtifact | null>(null);
@@ -159,6 +163,10 @@ function VaultDeskWorkbench(): React.JSX.Element {
   const [activeError, setActiveError] = useState<AppError | null>(null);
   const [rehydrateEnabled, setRehydrateEnabled] = useState(true);
   const [isComplianceOpen, setIsComplianceOpen] = useState(false);
+  const [hasAcceptedNotice, setHasAcceptedNotice] = useState(false);
+  const [pendingEntryAction, setPendingEntryAction] = useState<
+    'workspace' | 'sample_contract' | null
+  >(null);
   const [activeStep, setActiveStep] = useState<FocusStep>('document');
   const [isMuted, setIsMuted] = useState<boolean>(() => isStudioSoundMuted());
   const [heroDomain, setHeroDomain] = useState('Legal Contract');
@@ -166,6 +174,19 @@ function VaultDeskWorkbench(): React.JSX.Element {
   const [sessionVersion, setSessionVersion] = useState(0);
 
   const abortRef = useRef<AbortController | null>(null);
+  const maskAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!isSuggestingMasks) {
+      setMaskElapsedSeconds(0);
+      return;
+    }
+    const started = performance.now();
+    const id = window.setInterval(() => {
+      setMaskElapsedSeconds((performance.now() - started) / 1000);
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [isSuggestingMasks]);
 
   useEffect(() => {
     if (!isRunningLocalTriage && !isRunningCloudEscalation) {
@@ -654,14 +675,37 @@ function VaultDeskWorkbench(): React.JSX.Element {
     if (isSuggestingMasks || firewallSession.sanitizedPayload.sanitizedText.trim().length === 0) {
       return;
     }
+    maskAbortRef.current?.abort();
+    const controller = new AbortController();
+    maskAbortRef.current = controller;
+
     setIsSuggestingMasks(true);
+    setMaskPhase('probing');
+    setMaskPhaseDetail('Probing Chrome Built-in AI (On-Device GPU)…');
+    setMaskStreamText('');
     setActiveError(null);
     void (async () => {
       const res = await suggestSemanticRedactionsOnDevice(
         firewallSession.sanitizedPayload.sanitizedText,
         manualRules.map((r) => r.term),
+        25000,
+        controller.signal,
+        (ev) => {
+          if (controller.signal.aborted) return;
+          setMaskPhase(ev.phase);
+          setMaskPhaseDetail(ev.detail);
+          if (ev.streamedText !== undefined) {
+            setMaskStreamText(ev.streamedText);
+          }
+        },
       );
+      if (controller.signal.aborted) {
+        setIsSuggestingMasks(false);
+        setMaskPhase(null);
+        return;
+      }
       setIsSuggestingMasks(false);
+      setMaskPhase(null);
       if (res.ok) {
         setAiMaskSuggestions(res.data.suggestions);
         setAiMaskSource(res.data.source);
@@ -675,6 +719,15 @@ function VaultDeskWorkbench(): React.JSX.Element {
       }
     })();
   }, [firewallSession.sanitizedPayload.sanitizedText, isSuggestingMasks, manualRules]);
+
+  const handleCancelSuggestMasks = useCallback((): void => {
+    maskAbortRef.current?.abort();
+    maskAbortRef.current = null;
+    setIsSuggestingMasks(false);
+    setMaskPhase(null);
+    setMaskPhaseDetail('');
+    setMaskStreamText('');
+  }, []);
 
   const handleRemoveManualTerm = useCallback((term: string): void => {
     setManualRules((prev) => prev.filter((item) => item.term !== term));
@@ -710,15 +763,58 @@ function VaultDeskWorkbench(): React.JSX.Element {
     );
   }, [cloudAudit, firewallSession, localTriage]);
 
+  const executeEntryAction = useCallback(
+    (action: 'workspace' | 'sample_contract'): void => {
+      if (action === 'sample_contract') {
+        const firstSample = SYNTHETIC_SAMPLES[0];
+        if (firstSample !== undefined) {
+          handleLoadSample(firstSample);
+          return;
+        }
+      }
+      playPaperSwipe();
+      setWorkspaceOpen(true);
+      setActiveStep('document');
+    },
+    [handleLoadSample],
+  );
+
+  const handleRequestEntry = useCallback(
+    (action: 'workspace' | 'sample_contract'): void => {
+      if (!hasAcceptedNotice) {
+        setPendingEntryAction(action);
+        setIsComplianceOpen(true);
+        return;
+      }
+      executeEntryAction(action);
+    },
+    [executeEntryAction, hasAcceptedNotice],
+  );
+
+  const handleAcceptNoticeAndEnter = useCallback((): void => {
+    const nextAction = pendingEntryAction;
+    setHasAcceptedNotice(true);
+    setPendingEntryAction(null);
+    setIsComplianceOpen(false);
+    if (nextAction !== null) {
+      executeEntryAction(nextAction);
+    }
+  }, [executeEntryAction, pendingEntryAction]);
+
+  const handleCloseComplianceModal = useCallback((): void => {
+    setPendingEntryAction(null);
+    setIsComplianceOpen(false);
+  }, []);
+
   return (
-    <div className="min-h-screen bg-[#F7F5F0] text-[#14161B]">
+    <div className="flex min-h-screen flex-col bg-[#F7F5F0] text-[#14161B]">
       <div className="sr-only" aria-live="polite">
         {statusAnnouncement}
       </div>
 
-      <div className="mx-auto flex max-w-[1360px] flex-col gap-3 px-4 py-3.5 sm:px-6">
+      <div className="mx-auto flex w-full max-w-[1640px] flex-1 flex-col gap-3 px-4 py-3 sm:px-6 lg:px-8">
         {/* Swiss Legal Dossier Header */}
-        <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] px-5 py-2.5 shadow-[0_1px_3px_rgba(20,22,27,0.05)]">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] px-5 py-2.5 shadow-[0_1px_3px_rgba(20,22,27,0.05)]">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#059669]/35 bg-[#ECFDF5] text-[#059669]">
               <FileLock2 className="h-5 w-5" aria-hidden="true" />
@@ -774,15 +870,15 @@ function VaultDeskWorkbench(): React.JSX.Element {
           </div>
         </header>
 
-        {/* Minimal Frameless Visual-First Homepage */}
+        {/* Expansive Full-Viewport Frameless Homepage */}
         {showQuickStart ? (
           <section
             aria-label="Quick start"
-            className="dossier-enter rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-5 shadow-[0_2px_6px_rgba(20,22,27,0.04)] sm:p-8"
+            className="dossier-enter flex flex-1 flex-col justify-center py-4 lg:py-8"
           >
-            <div className="mx-auto max-w-4xl">
+            <div className="mx-auto w-full max-w-[1360px]">
               <div className="text-center">
-                <h2 className="font-editorial text-2xl font-semibold tracking-tight text-[#14161B] sm:text-[36px] sm:leading-[1.15]">
+                <h2 className="font-editorial text-3xl font-semibold tracking-tight text-[#14161B] sm:text-5xl lg:text-[52px] lg:leading-[1.12]">
                   Send Your{' '}
                   <span
                     key={heroDomain}
@@ -796,15 +892,11 @@ function VaultDeskWorkbench(): React.JSX.Element {
 
               <HeroPrivacyShowcase onScenarioChange={setHeroDomain} />
 
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-3.5">
                 <button
                   type="button"
-                  onClick={() => {
-                    playPaperSwipe();
-                    setWorkspaceOpen(true);
-                    setActiveStep('document');
-                  }}
-                  className="inline-flex h-11 items-center gap-2.5 rounded-xl bg-[#14161B] px-6 text-sm font-semibold text-[#FFFFFF] shadow-[0_8px_20px_rgba(20,22,27,0.16)] transition-all duration-200 ease-editorial hover:bg-[#232730] active:scale-[0.99]"
+                  onClick={() => handleRequestEntry('workspace')}
+                  className="inline-flex h-12 items-center gap-2.5 rounded-xl bg-[#14161B] px-7 text-sm font-semibold text-[#FFFFFF] shadow-[0_10px_24px_rgba(20,22,27,0.18)] transition-all duration-200 ease-editorial hover:bg-[#232730] active:scale-[0.99]"
                 >
                   <span>Start Analyzing a Document</span>
                   <ArrowRight className="h-4 w-4 text-[#34D399]" aria-hidden="true" />
@@ -813,19 +905,29 @@ function VaultDeskWorkbench(): React.JSX.Element {
                 {SYNTHETIC_SAMPLES[0] !== undefined && (
                   <button
                     type="button"
-                    onClick={() => {
-                      const firstSample = SYNTHETIC_SAMPLES[0];
-                      if (firstSample !== undefined) {
-                        handleLoadSample(firstSample);
-                      }
-                    }}
-                    className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#D4CFC4] bg-[#F7F5F0] px-5 text-sm font-semibold text-[#14161B] transition-colors duration-200 ease-editorial hover:border-[#059669]/60 hover:bg-[#ECFDF5] hover:text-[#065F46]"
+                    onClick={() => handleRequestEntry('sample_contract')}
+                    className="inline-flex h-12 items-center gap-2 rounded-xl border border-[#D4CFC4] bg-[#FFFFFF] px-6 text-sm font-semibold text-[#14161B] shadow-2xs transition-colors duration-200 ease-editorial hover:border-[#059669]/60 hover:bg-[#ECFDF5] hover:text-[#065F46]"
                   >
                     <Sparkles className="h-4 w-4 text-[#059669]" aria-hidden="true" />
                     <span>Try Sample Contract (1-Click)</span>
                   </button>
                 )}
               </div>
+
+              <p className="mt-3.5 text-center text-xs text-[#5A5F6D]">
+                By using this service, you agree to our{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingEntryAction(null);
+                    setIsComplianceOpen(true);
+                  }}
+                  className="font-semibold text-[#075985] underline decoration-[#075985]/40 underline-offset-2 hover:text-[#0C4A6E]"
+                >
+                  Privacy Notice, AI Transparency &amp; Governance
+                </button>
+                .
+              </p>
             </div>
           </section>
         ) : (
@@ -940,16 +1042,12 @@ function VaultDeskWorkbench(): React.JSX.Element {
               </div>
             </nav>
 
-            {/* Focused Full-Width Workspace (Side preview ONLY on Step 1 when a doc is loaded) */}
-            <main className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+            {/* Focused Adaptive Full-Viewport Workspace (Side preview ONLY on Step 1 when a doc is loaded) */}
+            <main className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-12">
               <div
                 key={`stage-${activeStep}-${sessionVersion}`}
-                className={`dossier-enter ${
-                  activeStep === 'document' && hasDocument
-                    ? 'lg:col-span-8'
-                    : activeStep === 'document'
-                      ? 'mx-auto w-full max-w-4xl lg:col-span-12'
-                      : 'lg:col-span-12'
+                className={`dossier-enter flex flex-col ${
+                  activeStep === 'document' && hasDocument ? 'lg:col-span-8' : 'lg:col-span-12'
                 }`}
               >
                 {activeStep === 'document' && (
@@ -990,7 +1088,12 @@ function VaultDeskWorkbench(): React.JSX.Element {
                     aiMaskSuggestions={aiMaskSuggestions}
                     aiMaskSource={aiMaskSource}
                     isSuggestingMasks={isSuggestingMasks}
+                    maskPhase={maskPhase}
+                    maskPhaseDetail={maskPhaseDetail}
+                    maskStreamText={maskStreamText}
+                    maskElapsedSeconds={maskElapsedSeconds}
                     onSuggestAiMasks={handleSuggestAiMasks}
+                    onCancelSuggestMasks={handleCancelSuggestMasks}
                     onAddManualTerm={handleAddManualTerm}
                     onRemoveManualTerm={handleRemoveManualTerm}
                     onToggleToken={handleToggleToken}
@@ -1127,7 +1230,9 @@ function VaultDeskWorkbench(): React.JSX.Element {
 
       <ComplianceModal
         isOpen={isComplianceOpen}
-        onClose={() => setIsComplianceOpen(false)}
+        mode={pendingEntryAction !== null ? 'consent_gate' : 'info'}
+        onClose={handleCloseComplianceModal}
+        onAccept={handleAcceptNoticeAndEnter}
         onWipeSession={handleWipeSession}
       />
     </div>

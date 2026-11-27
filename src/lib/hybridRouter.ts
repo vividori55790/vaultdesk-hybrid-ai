@@ -949,6 +949,7 @@ export async function suggestSemanticRedactionsOnDevice(
   alreadyMaskedTerms: readonly string[],
   timeoutMs = 25000,
   signal?: AbortSignal,
+  onProgress?: (event: OnDeviceProgressEvent) => void,
 ): Promise<Result<SemanticRedactionResult, AppError>> {
   const startedAt = performance.now();
   const trimmedDoc = sanitizedText.trim();
@@ -999,6 +1000,10 @@ export async function suggestSemanticRedactionsOnDevice(
     return out.slice(0, 24).map((entry) => entry.suggestion);
   };
 
+  onProgress?.({
+    phase: 'probing',
+    detail: 'Checking Chrome Built-in AI (On-Device GPU)…',
+  });
   const nanoState = await probeOnDeviceNanoAvailability(false);
   const chromeApi = getChromeLanguageModelApi();
 
@@ -1029,7 +1034,12 @@ export async function suggestSemanticRedactionsOnDevice(
       snippet,
     ].join('\n');
 
+    const estTok = Math.ceil(prompt.length / 3.5);
     const aiRun = await runWithTimeout(async (sig) => {
+      onProgress?.({
+        phase: 'loading_gpu',
+        detail: 'Loading local Chrome Built-in AI model into GPU memory…',
+      });
       let session: ChromeLanguageModelSession;
       try {
         session = await chromeApi.create({ temperature: 0.2, topK: 5, signal: sig });
@@ -1037,13 +1047,21 @@ export async function suggestSemanticRedactionsOnDevice(
         session = await chromeApi.create({ signal: sig });
       }
       try {
-        return await consumePromptStream(session, prompt, sig);
+        onProgress?.({
+          phase: 'prefill',
+          detail: `Scanning ~${estTok} masked tokens locally for unmasked names, orgs & codenames…`,
+        });
+        return await consumePromptStream(session, prompt, sig, onProgress);
       } finally {
         session.destroy?.();
       }
     }, timeoutMs, signal);
 
     if (aiRun.ok && aiRun.data.trim().length > 0) {
+      onProgress?.({
+        phase: 'validating',
+        detail: 'Verifying exact substring matches across full document (0 B cloud)…',
+      });
       const parsed: SemanticRedactionSuggestion[] = [];
       for (const rawLine of aiRun.data.split(/\r?\n/)) {
         const line = rawLine.replace(/^\s*[-*•\d.)]+\s*/, '').trim();
@@ -1063,6 +1081,10 @@ export async function suggestSemanticRedactionsOnDevice(
     }
   }
 
+  onProgress?.({
+    phase: 'validating',
+    detail: 'Running fast local entity scan across full document (0 B cloud)…',
+  });
   return ok({
     suggestions: filterValid(extractHeuristicSensitiveTerms(trimmedDoc)),
     source: 'local_heuristic',
