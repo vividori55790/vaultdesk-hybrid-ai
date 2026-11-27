@@ -39,6 +39,7 @@ import {
 } from './lib/hybridRouter';
 import { buildFirewallSession } from './lib/piiFirewall';
 import {
+  SYNTHETIC_SAMPLES,
   createSyntheticReceiptPngFile,
   type SyntheticSampleDoc,
 } from './lib/samples';
@@ -733,9 +734,9 @@ function VaultDeskWorkbench(): React.JSX.Element {
         {statusAnnouncement}
       </div>
 
-      <div className="mx-auto flex max-w-[1360px] flex-col gap-4 px-4 py-5 sm:px-6">
+      <div className="mx-auto flex max-w-[1360px] flex-col gap-3 px-4 py-3.5 sm:px-6">
         {/* Swiss Legal Dossier Header */}
-        <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] px-5 py-3.5 shadow-[0_1px_3px_rgba(20,22,27,0.05)]">
+        <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] px-5 py-2.5 shadow-[0_1px_3px_rgba(20,22,27,0.05)]">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#059669]/35 bg-[#ECFDF5] text-[#059669]">
               <FileLock2 className="h-5 w-5" aria-hidden="true" />
@@ -795,18 +796,42 @@ function VaultDeskWorkbench(): React.JSX.Element {
         {showQuickStart ? (
           <section
             aria-label="Quick start"
-            className="dossier-enter rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-6 shadow-[0_2px_6px_rgba(20,22,27,0.04)] sm:p-9"
+            className="dossier-enter rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-5 shadow-[0_2px_6px_rgba(20,22,27,0.04)] sm:p-7"
           >
             <div className="mx-auto max-w-4xl">
               <div className="text-center">
                 <h2 className="text-2xl font-bold tracking-tight text-[#14161B] sm:text-3xl">
                   Analyze sensitive documents with AI — without leaking private data.
                 </h2>
+
+                {/* 3-Step Visual Micro-Guide (10 words, instant clarity) */}
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs font-medium text-[#3F4450]">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E2DDD3] bg-[#F7F5F0] px-3 py-1">
+                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#14161B] text-[10px] font-bold text-[#FFFFFF]">
+                      1
+                    </span>
+                    Paste or Drop Doc
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-[#9CA3AF]" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-3 py-1 text-[#065F46]">
+                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#059669] text-[10px] font-bold text-[#FFFFFF]">
+                      2
+                    </span>
+                    Auto-Mask PII Locally
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-[#9CA3AF]" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#0284C7]/30 bg-[#F0F9FF] px-3 py-1 text-[#075985]">
+                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#0284C7] text-[10px] font-bold text-[#FFFFFF]">
+                      3
+                    </span>
+                    Get Safe AI Audit
+                  </span>
+                </div>
               </div>
 
               <HeroPrivacyShowcase />
 
-              <div className="mt-6 flex justify-center">
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -814,11 +839,27 @@ function VaultDeskWorkbench(): React.JSX.Element {
                     setWorkspaceOpen(true);
                     setActiveStep('document');
                   }}
-                  className="inline-flex h-12 items-center gap-2.5 rounded-xl bg-[#14161B] px-7 text-sm font-semibold text-[#FFFFFF] shadow-[0_8px_20px_rgba(20,22,27,0.16)] transition-all duration-200 ease-editorial hover:bg-[#232730] active:scale-[0.99]"
+                  className="inline-flex h-11 items-center gap-2.5 rounded-xl bg-[#14161B] px-6 text-sm font-semibold text-[#FFFFFF] shadow-[0_8px_20px_rgba(20,22,27,0.16)] transition-all duration-200 ease-editorial hover:bg-[#232730] active:scale-[0.99]"
                 >
                   <span>Start Analyzing a Document</span>
                   <ArrowRight className="h-4 w-4 text-[#34D399]" aria-hidden="true" />
                 </button>
+
+                {SYNTHETIC_SAMPLES[0] !== undefined && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const firstSample = SYNTHETIC_SAMPLES[0];
+                      if (firstSample !== undefined) {
+                        handleLoadSample(firstSample);
+                      }
+                    }}
+                    className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#D4CFC4] bg-[#F7F5F0] px-5 text-sm font-semibold text-[#14161B] transition-colors duration-200 ease-editorial hover:border-[#059669]/60 hover:bg-[#ECFDF5] hover:text-[#065F46]"
+                  >
+                    <Sparkles className="h-4 w-4 text-[#059669]" aria-hidden="true" />
+                    <span>Try Sample Contract (1-Click)</span>
+                  </button>
+                )}
               </div>
             </div>
           </section>
@@ -965,6 +1006,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
                     }}
                     onProceedToFirewall={() => handleSelectStep('firewall')}
                     activeSampleId={activeSampleId}
+                    redactionCount={firewallSession.sanitizedPayload.redactionCount}
                   />
                 )}
 
@@ -1022,65 +1064,128 @@ function VaultDeskWorkbench(): React.JSX.Element {
                 className="hidden flex-col gap-3.5 lg:col-span-4 lg:flex"
               >
                 {activeStep === 'document' && (
-                  <div className="dossier-enter flex h-full flex-col justify-between rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-5 shadow-[0_1px_3px_rgba(20,22,27,0.05)]">
-                    <div className="space-y-3.5">
-                      <div className="flex items-center justify-between border-b border-[#E8E4DB] pb-3">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14161B]">
-                          <ShieldCheck className="h-4 w-4 text-[#059669]" aria-hidden="true" />
-                          Live Redaction Preview
-                        </span>
-                        <span className="rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-semibold text-[#065F46]">
-                          {firewallSession.sanitizedPayload.redactionCount} detected
-                        </span>
-                      </div>
+                  <div className="dossier-enter flex h-full flex-col justify-between rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-4 shadow-[0_1px_3px_rgba(20,22,27,0.05)] sm:p-5">
+                    {!hasDocument ? (
+                      <>
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between border-b border-[#E8E4DB] pb-3">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#14161B]">
+                              <ShieldCheck className="h-4 w-4 text-[#059669]" aria-hidden="true" />
+                              How to Use (3 Steps)
+                            </span>
+                            <span className="rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-semibold text-[#065F46]">
+                              0 B PII Leaked
+                            </span>
+                          </div>
 
-                      <PrivacyBoundaryIndicator
-                        redactionCount={firewallSession.sanitizedPayload.redactionCount}
-                        rawPiiSentBytes={firewallSession.rawPiiSentBytes}
-                        imageBytesSentToCloud={0}
-                        isRunningLocalTriage={isRunningLocalTriage}
-                        isRunningCloudEscalation={isRunningCloudEscalation}
-                        isOnline={isOnline}
-                        compact
-                      />
+                          <ol className="space-y-2.5 text-xs text-[#3F4450]">
+                            <li className="flex items-start gap-2.5 rounded-xl border border-[#059669]/35 bg-[#ECFDF5]/60 p-3">
+                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#059669] text-[10px] font-bold text-[#FFFFFF]">
+                                1
+                              </span>
+                              <div>
+                                <p className="font-bold text-[#14161B]">Add a document on the left</p>
+                                <p className="mt-0.5 text-[11px] text-[#4B505C]">
+                                  Click any sample pill, paste text, or drop a file.
+                                </p>
+                              </div>
+                            </li>
+                            <li className="flex items-start gap-2.5 rounded-xl border border-[#E8E4DB] bg-[#F7F5F0] p-3">
+                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#14161B] text-[10px] font-bold text-[#FFFFFF]">
+                                2
+                              </span>
+                              <div>
+                                <p className="font-bold text-[#14161B]">Auto-mask private details</p>
+                                <p className="mt-0.5 text-[11px] text-[#4B505C]">
+                                  Emails, phones &amp; IDs become black ink bars in your browser.
+                                </p>
+                              </div>
+                            </li>
+                            <li className="flex items-start gap-2.5 rounded-xl border border-[#E8E4DB] bg-[#F7F5F0] p-3">
+                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0284C7] text-[10px] font-bold text-[#FFFFFF]">
+                                3
+                              </span>
+                              <div>
+                                <p className="font-bold text-[#14161B]">Run safe AI risk audit</p>
+                                <p className="mt-0.5 text-[11px] text-[#4B505C]">
+                                  Analyze offline with On-Device AI or optional Cloud AI.
+                                </p>
+                              </div>
+                            </li>
+                          </ol>
+                        </div>
 
-                      <div className="rounded-xl border border-[#DDD7CB] bg-[#FAFAF7] p-3">
-                        <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[#4B505C]">
-                          Sanitized Snippet Preview
-                        </p>
-                        {firewallSession.sanitizedSegments.length === 0 ? (
-                          <p className="text-xs text-[#5A5F6D]">
-                            Paste text or choose a sample to preview local redaction ink bars.
-                          </p>
-                        ) : (
-                          <p className="line-clamp-6 font-mono text-[11px] leading-relaxed text-[#14161B]">
-                            {firewallSession.sanitizedSegments.slice(0, 18).map((seg, idx) =>
-                              seg.kind === 'redacted' ? (
-                                <span
-                                  key={`side-seg-${idx}`}
-                                  className="mx-0.5 inline-block rounded-[3px] bg-[#18181B] px-1 py-0.5 text-[10px] font-semibold text-[#FAF8F5]"
-                                >
-                                  {seg.text}
-                                </span>
-                              ) : (
-                                <span key={`side-plain-${idx}`}>{seg.text}</span>
-                              ),
-                            )}
-                          </p>
+                        {SYNTHETIC_SAMPLES[0] !== undefined && (
+                          <div className="mt-3.5 border-t border-[#E8E4DB] pt-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const firstSample = SYNTHETIC_SAMPLES[0];
+                                if (firstSample !== undefined) {
+                                  handleLoadSample(firstSample);
+                                }
+                              }}
+                              className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[#059669]/40 bg-[#ECFDF5] px-4 text-xs font-semibold text-[#065F46] transition-colors duration-200 ease-editorial hover:bg-[#D1FAE5]"
+                            >
+                              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Load Demo Contract Now</span>
+                              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
                         )}
-                      </div>
-                    </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between border-b border-[#E8E4DB] pb-3">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#14161B]">
+                              <ShieldCheck className="h-4 w-4 text-[#059669]" aria-hidden="true" />
+                              Live Masked Preview
+                            </span>
+                            <span className="rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-2.5 py-0.5 text-[10px] font-bold text-[#065F46]">
+                              {firewallSession.sanitizedPayload.redactionCount} blocked · 0 B sent
+                            </span>
+                          </div>
 
-                    <div className="mt-4 border-t border-[#E8E4DB] pt-3.5">
-                      <button
-                        type="button"
-                        onClick={() => handleSelectStep('firewall')}
-                        className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[#D4CFC4] bg-[#F7F5F0] px-4 text-xs font-semibold text-[#14161B] transition-colors duration-200 ease-editorial hover:bg-[#ECE8DF]"
-                      >
-                        <span>Review 2. Firewall &amp; X-Ray</span>
-                        <ArrowRight className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
-                      </button>
-                    </div>
+                          <div className="rounded-xl border border-[#DDD7CB] bg-[#FAFAF7] p-3">
+                            <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[#4B505C]">
+                              What AI Sees (Black Bars Replace Private Data)
+                            </p>
+                            <p className="line-clamp-8 font-mono text-[11px] leading-relaxed text-[#14161B]">
+                              {firewallSession.sanitizedSegments.slice(0, 22).map((seg, idx) =>
+                                seg.kind === 'redacted' ? (
+                                  <span
+                                    key={`side-seg-${idx}`}
+                                    className="mx-0.5 inline-block rounded-[3px] bg-[#18181B] px-1 py-0.5 text-[10px] font-semibold text-[#FAF8F5]"
+                                  >
+                                    {seg.text}
+                                  </span>
+                                ) : (
+                                  <span key={`side-plain-${idx}`}>{seg.text}</span>
+                                ),
+                              )}
+                            </p>
+                          </div>
+
+                          <p className="text-[11px] leading-relaxed text-[#5A5F6D]">
+                            Want to hide extra company names or run{' '}
+                            <strong className="text-[#075985]">AI Suggest Masks</strong> before
+                            scanning?
+                          </p>
+                        </div>
+
+                        <div className="mt-3.5 border-t border-[#E8E4DB] pt-3">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectStep('firewall')}
+                            className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[#D4CFC4] bg-[#F7F5F0] px-4 text-xs font-semibold text-[#14161B] transition-colors duration-200 ease-editorial hover:border-[#059669]/50 hover:bg-[#ECE8DF]"
+                          >
+                            <span>Customize Masks &amp; AI Suggest</span>
+                            <ArrowRight className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -1239,7 +1344,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
         />
 
         {/* Persistent Footer Non-Advice & Governance Notice */}
-        <footer className="rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] px-5 py-3.5 text-[11px] text-[#4B505C] shadow-[0_1px_2px_rgba(20,22,27,0.03)]">
+        <footer className="rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] px-4 py-2.5 text-[11px] text-[#4B505C] shadow-[0_1px_2px_rgba(20,22,27,0.03)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-1.5 font-medium text-[#92400E]">
               <Shield className="h-3.5 w-3.5 shrink-0 text-[#B45309]" aria-hidden="true" />
@@ -1253,7 +1358,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
               Privacy Policy &amp; Apache-2.0 License
             </button>
           </div>
-          <p className="mt-1 text-[#5A5F6D]">{HONEST_BOUNDARY_NOTICE}</p>
+          <p className="mt-0.5 text-[10px] text-[#5A5F6D]">{HONEST_BOUNDARY_NOTICE}</p>
         </footer>
       </div>
 
