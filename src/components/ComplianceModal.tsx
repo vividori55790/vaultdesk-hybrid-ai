@@ -13,14 +13,18 @@ export interface ComplianceModalProps {
 export function ComplianceModal(props: ComplianceModalProps): React.JSX.Element | null {
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const acceptBtnRef = useRef<HTMLButtonElement | null>(null);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
   const isConsentGate = props.mode === 'consent_gate';
 
   useEffect(() => {
     if (!props.isOpen) return;
+    if (scrollBodyRef.current !== null) {
+      scrollBodyRef.current.scrollTop = 0;
+    }
     if (isConsentGate) {
-      acceptBtnRef.current?.focus();
+      acceptBtnRef.current?.focus({ preventScroll: true });
     } else {
-      closeBtnRef.current?.focus();
+      closeBtnRef.current?.focus({ preventScroll: true });
     }
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
@@ -47,11 +51,15 @@ export function ComplianceModal(props: ComplianceModalProps): React.JSX.Element 
         }
       }}
     >
-      <div className="dossier-modal-panel max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#DDD7CB] bg-[#FFFFFF] p-6 text-[#14161B] shadow-2xl">
-        <div className="flex items-start justify-between gap-4 border-b border-[#E8E4DB] pb-4">
+      <div className="dossier-modal-panel flex max-h-[86vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#DDD7CB] bg-[#FFFFFF] text-[#14161B] shadow-2xl">
+        {/* Sticky Header */}
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[#E8E4DB] px-6 py-4">
           <div className="flex items-center gap-2.5">
             <FileCheck2 className="h-5 w-5 text-[#059669]" aria-hidden="true" />
-            <h2 id="compliance-modal-title" className="text-lg font-semibold text-[#14161B]">
+            <h2
+              id="compliance-modal-title"
+              className="font-editorial text-lg font-semibold text-[#14161B]"
+            >
               Privacy Notice, AI Transparency &amp; Governance
             </h2>
           </div>
@@ -66,7 +74,11 @@ export function ComplianceModal(props: ComplianceModalProps): React.JSX.Element 
           </button>
         </div>
 
-        <div className="mt-4 space-y-3.5 text-sm leading-relaxed text-[#3F4450]">
+        {/* Dedicated Top-Aligned Scrollable Notice Body */}
+        <div
+          ref={scrollBodyRef}
+          className="flex-1 space-y-3.5 overflow-y-auto px-6 py-4 text-sm leading-relaxed text-[#3F4450]"
+        >
           <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3.5">
             <h3 className="font-semibold text-[#065F46]">
               1. Ephemeral In-Memory Processing (Zero Server Storage)
@@ -132,7 +144,8 @@ export function ComplianceModal(props: ComplianceModalProps): React.JSX.Element 
           </div>
         </div>
 
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#E8E4DB] pt-4">
+        {/* Sticky Footer */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[#E8E4DB] bg-[#FAF9F6] px-6 py-4">
           {isConsentGate ? (
             <>
               <button
