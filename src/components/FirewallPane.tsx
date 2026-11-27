@@ -144,6 +144,7 @@ export interface FirewallPaneProps {
   readonly maskElapsedSeconds?: number;
   readonly onSuggestAiMasks: () => void;
   readonly onCancelSuggestMasks?: () => void;
+  readonly onDismissAiSuggestion?: (term: string) => void;
   readonly onAddManualTerm: (term: string, category?: PiiCategory) => void;
   readonly onRemoveManualTerm: (term: string) => void;
   readonly onToggleToken: (token: string) => void;
@@ -317,22 +318,37 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
   };
 
   const renderPlainSegment = (text: string, keyPrefix: string): React.JSX.Element => {
-    // Compute exact character ranges covered by ALL staged terms (single-word & multi-word phrases!)
-    const stagedRanges: Array<{ readonly start: number; readonly end: number; readonly term: string }> =
-      [];
-    if (stagedTerms.length > 0 && text.length > 0) {
-      const sortedTerms = [...stagedTerms].sort((a, b) => b.length - a.length);
-      const escapedPattern = sortedTerms
-        .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    // Compute exact character ranges covered by BOTH user-staged terms (amber) AND AI-suggested terms (blue)
+    interface HighlightRange {
+      readonly start: number;
+      readonly end: number;
+      readonly term: string;
+      readonly origin: 'user' | 'ai';
+    }
+
+    const candidates: Array<{ readonly term: string; readonly origin: 'user' | 'ai' }> = [
+      ...stagedTerms.map((term) => ({ term, origin: 'user' as const })),
+      ...props.aiMaskSuggestions.map((s) => ({ term: s.term, origin: 'ai' as const })),
+    ];
+
+    const highlightRanges: HighlightRange[] = [];
+    if (candidates.length > 0 && text.length > 0) {
+      const sorted = [...candidates].sort((a, b) => b.term.length - a.term.length);
+      const escapedPattern = sorted
+        .map((c) => c.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
         .join('|');
       const re = new RegExp(escapedPattern, 'gi');
       let m: RegExpExecArray | null = re.exec(text);
       while (m !== null) {
         if (m[0].length > 0) {
           const matchedLower = m[0].toLowerCase();
-          const canonical =
-            sortedTerms.find((t) => t.toLowerCase() === matchedLower) ?? m[0];
-          stagedRanges.push({ start: m.index, end: m.index + m[0].length, term: canonical });
+          const owner = sorted.find((c) => c.term.toLowerCase() === matchedLower);
+          highlightRanges.push({
+            start: m.index,
+            end: m.index + m[0].length,
+            term: owner?.term ?? m[0],
+            origin: owner?.origin ?? 'user',
+          });
         } else {
           re.lastIndex += 1;
         }
@@ -340,28 +356,44 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
       }
     }
 
+    const handleDeselectHighlight = (range: HighlightRange): void => {
+      playRedactionClick(false);
+      if (range.origin === 'ai') {
+        props.onDismissAiSuggestion?.(range.term);
+      } else {
+        setStagedTerms((prev) =>
+          prev.filter((t) => t.toLowerCase() !== range.term.toLowerCase()),
+        );
+      }
+    };
+
     if (!tapWordPickMode) {
-      if (stagedRanges.length === 0) {
+      if (highlightRanges.length === 0) {
         return <span key={keyPrefix}>{text}</span>;
       }
       const nodes: React.JSX.Element[] = [];
       let cursor = 0;
-      for (let rIdx = 0; rIdx < stagedRanges.length; rIdx += 1) {
-        const range = stagedRanges[rIdx]!;
+      for (let rIdx = 0; rIdx < highlightRanges.length; rIdx += 1) {
+        const range = highlightRanges[rIdx]!;
         if (range.start < cursor) continue;
         if (range.start > cursor) {
           nodes.push(<span key={`${keyPrefix}-p-${rIdx}`}>{text.slice(cursor, range.start)}</span>);
         }
+        const isAi = range.origin === 'ai';
         nodes.push(
           <mark
-            key={`${keyPrefix}-st-${rIdx}`}
-            onClick={() =>
-              setStagedTerms((prev) =>
-                prev.filter((t) => t.toLowerCase() !== range.term.toLowerCase()),
-              )
+            key={`${keyPrefix}-hl-${rIdx}`}
+            onClick={() => handleDeselectHighlight(range)}
+            title={
+              isAi
+                ? `AI-suggested mask — click to deselect "${range.term}"`
+                : `Staged for [CUSTOM] batch — click to deselect "${range.term}"`
             }
-            title={`Staged for [CUSTOM] batch — click to unstage "${range.term}"`}
-            className="cursor-pointer rounded border-b-2 border-[#D97706] bg-[#FEF3C7] px-0.5 font-semibold text-[#92400E] transition-colors hover:bg-[#FDE68A]"
+            className={`cursor-pointer rounded border-b-2 px-0.5 font-semibold transition-colors ${
+              isAi
+                ? 'border-[#0284C7] bg-[#E0F2FE] text-[#075985] hover:bg-[#BAE6FD]'
+                : 'border-[#D97706] bg-[#FEF3C7] text-[#92400E] hover:bg-[#FDE68A]'
+            }`}
           >
             {text.slice(range.start, range.end)}
           </mark>,
@@ -374,7 +406,7 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
       return <span key={keyPrefix}>{nodes}</span>;
     }
 
-    // Tap-Word Pick ON: preserve seamless word-brush sweeping AND highlight full multi-word staged ribbons
+    // Tap-Word Pick ON: preserve seamless word-brush sweeping AND show amber (user) + blue (AI) ribbons
     const parts = text.split(/(\s+)/);
     const activeBrush = wordBrush !== null && wordBrush.segKey === keyPrefix ? wordBrush : null;
     const brushStart = activeBrush ? Math.min(activeBrush.anchorIdx, activeBrush.focusIdx) : -1;
@@ -390,10 +422,11 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
 
           const isWhitespace = /^\s+$/.test(part);
           const isBrushed = activeBrush !== null && i >= brushStart && i <= brushEnd;
-          const matchedRange = stagedRanges.find(
+          const matchedRange = highlightRanges.find(
             (r) => r.start < partEnd && r.end > partStart,
           );
-          const isStagedPart = matchedRange !== undefined;
+          const isAiHighlight = matchedRange?.origin === 'ai';
+          const isUserHighlight = matchedRange?.origin === 'user';
 
           if (isWhitespace) {
             return (
@@ -402,9 +435,11 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
                 className={
                   isBrushed
                     ? 'bg-[#FDE68A]'
-                    : isStagedPart
-                      ? 'border-b-2 border-[#D97706]/70 bg-[#FEF3C7]'
-                      : undefined
+                    : isAiHighlight
+                      ? 'border-b-2 border-[#0284C7]/75 bg-[#E0F2FE]'
+                      : isUserHighlight
+                        ? 'border-b-2 border-[#D97706]/70 bg-[#FEF3C7]'
+                        : undefined
                 }
               >
                 {part}
@@ -422,9 +457,20 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
               key={`${keyPrefix}-w-${i}`}
               role="button"
               tabIndex={0}
+              title={
+                matchedRange
+                  ? matchedRange.origin === 'ai'
+                    ? `AI-suggested mask — click to deselect "${matchedRange.term}"`
+                    : `Staged for [CUSTOM] — click to deselect "${matchedRange.term}"`
+                  : undefined
+              }
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
                 e.preventDefault();
+                if (matchedRange) {
+                  handleDeselectHighlight(matchedRange);
+                  return;
+                }
                 setWordBrush({
                   segKey: keyPrefix,
                   anchorIdx: i,
@@ -442,15 +488,21 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  stagePhraseForBatch(clean);
+                  if (matchedRange) {
+                    handleDeselectHighlight(matchedRange);
+                  } else {
+                    stagePhraseForBatch(clean);
+                  }
                 }
               }}
               className={`inline cursor-pointer rounded-xs px-0.5 text-left transition-colors ${
                 isBrushed
                   ? 'bg-[#FDE68A] font-semibold text-[#78350F] ring-1 ring-[#D97706]/60'
-                  : isStagedPart
-                    ? 'border-b-2 border-[#D97706]/70 bg-[#FEF3C7] font-semibold text-[#92400E]'
-                    : 'hover:bg-[#D1FAE5] hover:text-[#065F46]'
+                  : isAiHighlight
+                    ? 'border-b-2 border-[#0284C7]/75 bg-[#E0F2FE] font-semibold text-[#075985] hover:bg-[#BAE6FD]'
+                    : isUserHighlight
+                      ? 'border-b-2 border-[#D97706]/70 bg-[#FEF3C7] font-semibold text-[#92400E] hover:bg-[#FDE68A]'
+                      : 'hover:bg-[#D1FAE5] hover:text-[#065F46]'
               }`}
             >
               {part}
@@ -763,22 +815,41 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
               {props.aiMaskSuggestions.map((item) => {
                 const inferred = inferCategoryFromReason(item.reason);
                 return (
-                  <button
+                  <span
                     key={`ai-sug-${item.term}`}
-                    type="button"
-                    onClick={() => {
-                      playRedactionClick(true);
-                      props.onAddManualTerm(item.term, inferred);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-full border border-[#0284C7]/45 bg-[#FFFFFF] px-2.5 py-0.5 text-[11px] font-medium text-[#0C4A6E] transition-colors hover:bg-[#E0F2FE]"
+                    className="inline-flex items-center overflow-hidden rounded-full border border-[#0284C7]/50 bg-[#E0F2FE]/80 text-[11px] font-medium text-[#0C4A6E]"
                   >
-                    <Plus className="h-3 w-3 text-[#0284C7]" aria-hidden="true" />
-                    <span>{item.term}</span>
-                    <span className="font-mono text-[10px] text-[#0369A1]">[{inferred}]</span>
-                    {item.occurrences !== undefined && item.occurrences > 1 && (
-                      <span className="text-[10px] text-[#5A5F6D]">×{item.occurrences}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playRedactionClick(true);
+                        props.onAddManualTerm(item.term, inferred);
+                      }}
+                      title={`Apply mask [${inferred}] for "${item.term}" now`}
+                      className="inline-flex items-center gap-1 py-0.5 pl-2.5 pr-1.5 transition-colors hover:bg-[#BAE6FD]"
+                    >
+                      <Plus className="h-3 w-3 text-[#0284C7]" aria-hidden="true" />
+                      <span>{item.term}</span>
+                      <span className="font-mono text-[10px] text-[#0369A1]">[{inferred}]</span>
+                      {item.occurrences !== undefined && item.occurrences > 1 && (
+                        <span className="text-[10px] text-[#5A5F6D]">×{item.occurrences}</span>
+                      )}
+                    </button>
+                    {props.onDismissAiSuggestion && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playRedactionClick(false);
+                          props.onDismissAiSuggestion?.(item.term);
+                        }}
+                        aria-label={`Deselect AI suggestion ${item.term}`}
+                        title={`Deselect "${item.term}"`}
+                        className="border-l border-[#0284C7]/25 px-1.5 py-0.5 text-[#0369A1] transition-colors hover:bg-[#BAE6FD] hover:text-[#0C4A6E]"
+                      >
+                        <X className="h-2.5 w-2.5" aria-hidden="true" />
+                      </button>
                     )}
-                  </button>
+                  </span>
                 );
               })}
             </div>

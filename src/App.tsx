@@ -733,6 +733,12 @@ function VaultDeskWorkbench(): React.JSX.Element {
     setMaskStreamText('');
   }, []);
 
+  const handleDismissAiSuggestion = useCallback((term: string): void => {
+    setAiMaskSuggestions((prev) =>
+      prev.filter((item) => item.term.toLowerCase() !== term.toLowerCase()),
+    );
+  }, []);
+
   const handleRemoveManualTerm = useCallback((term: string): void => {
     setManualRules((prev) => prev.filter((item) => item.term !== term));
   }, []);
@@ -1104,6 +1110,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
                     maskElapsedSeconds={maskElapsedSeconds}
                     onSuggestAiMasks={handleSuggestAiMasks}
                     onCancelSuggestMasks={handleCancelSuggestMasks}
+                    onDismissAiSuggestion={handleDismissAiSuggestion}
                     onAddManualTerm={handleAddManualTerm}
                     onRemoveManualTerm={handleRemoveManualTerm}
                     onToggleToken={handleToggleToken}
