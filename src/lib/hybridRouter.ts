@@ -863,6 +863,179 @@ function parseOrAdaptOnDeviceOutput(
   });
 }
 
+export interface SemanticRedactionSuggestion {
+  readonly term: string;
+  readonly reason: string;
+}
+
+export interface SemanticRedactionResult {
+  readonly suggestions: readonly SemanticRedactionSuggestion[];
+  readonly source: 'on_device_ai' | 'local_heuristic';
+  readonly latencyMs: number;
+}
+
+const COMMON_NON_SENSITIVE_TERMS = new Set([
+  'agreement',
+  'contract',
+  'summary',
+  'document',
+  'section',
+  'client',
+  'contractor',
+  'payment',
+  'liability',
+  'confidential',
+  'patient',
+  'doctor',
+  'hospital',
+  'clinic',
+  'statement',
+  'invoice',
+  'receipt',
+  'total',
+  'notes',
+  'terms',
+]);
+
+function extractHeuristicSensitiveTerms(sanitizedText: string): SemanticRedactionSuggestion[] {
+  const found: SemanticRedactionSuggestion[] = [];
+  const seen = new Set<string>();
+  const patterns: ReadonlyArray<{ readonly regex: RegExp; readonly reason: string }> = [
+    {
+      regex: /\b(?:Project|Codename|Initiative|Operation)\s+[A-Z][A-Za-z0-9-]{2,24}\b/g,
+      reason: 'Project codename',
+    },
+    {
+      regex:
+        /\b[A-Z][A-Za-z0-9&'-]+(?:\s+[A-Z][A-Za-z0-9&'-]+){0,3}\s+(?:LLC|Inc\.?|Corp\.?|Ltd\.?|Hospital|Clinic|Medical Center|Health|Bank|Partners|Labs)\b/g,
+      reason: 'Organization / entity',
+    },
+    {
+      regex: /\b(?:Dr\.|Mr\.|Ms\.|Mrs\.)\s+[A-Z][a-z]{2,20}(?:\s+[A-Z][a-z]{2,20})?\b/g,
+      reason: 'Person title & name',
+    },
+    {
+      regex: /\b(?:MRN|Case|Account|Ref|Reference|Employee|Policy)\s*(?:#|ID|No\.?)?:?\s*[A-Z0-9-]{4,20}\b/gi,
+      reason: 'Internal identifier',
+    },
+  ];
+
+  for (const { regex, reason } of patterns) {
+    for (const match of sanitizedText.matchAll(regex)) {
+      const term = match[0].trim();
+      const key = term.toLowerCase();
+      if (
+        term.length >= 3 &&
+        term.length <= 48 &&
+        !term.includes('[') &&
+        !COMMON_NON_SENSITIVE_TERMS.has(key) &&
+        !seen.has(key)
+      ) {
+        seen.add(key);
+        found.push({ term, reason });
+      }
+    }
+  }
+  return found.slice(0, 8);
+}
+
+/**
+ * Uses Chrome's ON-DEVICE local LLM strictly inside the browser (0 B ever sent to cloud!)
+ * to discover semantic confidential entities (codenames, company names, internal IDs, non-Western names)
+ * that regex rules miss. Falls back transparently to local heuristic extraction if Nano is unavailable.
+ */
+export async function suggestSemanticRedactionsOnDevice(
+  sanitizedText: string,
+  alreadyMaskedTerms: readonly string[],
+  timeoutMs = 25000,
+  signal?: AbortSignal,
+): Promise<Result<SemanticRedactionResult, AppError>> {
+  const startedAt = performance.now();
+  const trimmedDoc = sanitizedText.trim();
+  if (trimmedDoc.length === 0) {
+    return ok({ suggestions: [], source: 'local_heuristic', latencyMs: 1 });
+  }
+
+  const existingSet = new Set(alreadyMaskedTerms.map((t) => t.toLowerCase()));
+  const lowerDoc = trimmedDoc.toLowerCase();
+  const filterValid = (
+    candidates: readonly SemanticRedactionSuggestion[],
+  ): SemanticRedactionSuggestion[] => {
+    const out: SemanticRedactionSuggestion[] = [];
+    const seen = new Set<string>(existingSet);
+    for (const item of candidates) {
+      const clean = item.term.replace(/^["'`*]+|["'`*.,;:]+$/g, '').trim();
+      const key = clean.toLowerCase();
+      if (
+        clean.length >= 3 &&
+        clean.length <= 48 &&
+        !clean.includes('[') &&
+        !clean.includes(']') &&
+        !COMMON_NON_SENSITIVE_TERMS.has(key) &&
+        !seen.has(key) &&
+        lowerDoc.includes(key)
+      ) {
+        seen.add(key);
+        out.push({ term: clean, reason: item.reason.slice(0, 32) || 'Confidential term' });
+      }
+    }
+    return out.slice(0, 8);
+  };
+
+  const nanoState = await probeOnDeviceNanoAvailability(false);
+  const chromeApi = getChromeLanguageModelApi();
+
+  if ((nanoState === 'available' || nanoState === 'downloadable') && chromeApi !== null) {
+    const snippet = trimmedDoc.slice(0, FAST_ON_DEVICE_MAX_INPUT_CHARS);
+    const prompt = [
+      'Find up to 6 remaining sensitive proper nouns or secrets NOT already replaced by [BRACKETS] in this document (e.g., company names, project codenames, clinics, personal names, internal IDs).',
+      'Copy each exact substring verbatim from the text, one per line as: TERM | short reason',
+      'If none, reply: NONE',
+      '',
+      snippet,
+    ].join('\n');
+
+    const aiRun = await runWithTimeout(async (sig) => {
+      let session: ChromeLanguageModelSession;
+      try {
+        session = await chromeApi.create({ temperature: 0.2, topK: 5, signal: sig });
+      } catch {
+        session = await chromeApi.create({ signal: sig });
+      }
+      try {
+        return await consumePromptStream(session, prompt, sig);
+      } finally {
+        session.destroy?.();
+      }
+    }, timeoutMs, signal);
+
+    if (aiRun.ok && aiRun.data.trim().length > 0) {
+      const parsed: SemanticRedactionSuggestion[] = [];
+      for (const rawLine of aiRun.data.split(/\r?\n/)) {
+        const line = rawLine.replace(/^\s*[-*•\d.)]+\s*/, '').trim();
+        if (!line || /^none$/i.test(line)) continue;
+        const [termPart, reasonPart] = line.split('|');
+        const term = (termPart ?? '').trim();
+        if (term.length >= 3) {
+          parsed.push({ term, reason: (reasonPart ?? 'AI detected').trim() });
+        }
+      }
+      const verified = filterValid([...parsed, ...extractHeuristicSensitiveTerms(trimmedDoc)]);
+      return ok({
+        suggestions: verified,
+        source: 'on_device_ai',
+        latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
+      });
+    }
+  }
+
+  return ok({
+    suggestions: filterValid(extractHeuristicSensitiveTerms(trimmedDoc)),
+    source: 'local_heuristic',
+    latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
+  });
+}
+
 export interface RunCloudEscalationParams {
   readonly runtime: FirebaseRuntime;
   readonly sanitizedPayload: SanitizedPayload; // Compile-time branded type! Raw PII strings rejected by tsc.

@@ -30,9 +30,11 @@ import {
   probeOnDeviceNanoAvailability,
   runCloudEscalation,
   runLocalTriage,
+  suggestSemanticRedactionsOnDevice,
   type CloudEscalationResult,
   type LocalTriageResult,
   type NanoAvailabilityState,
+  type SemanticRedactionSuggestion,
   type VaultInferenceSource,
 } from './lib/hybridRouter';
 import { buildFirewallSession } from './lib/piiFirewall';
@@ -126,6 +128,11 @@ function VaultDeskWorkbench(): React.JSX.Element {
   const [activeSampleId, setActiveSampleId] = useState<SyntheticSampleDoc['id'] | null>(null);
   const [suggestedManualTerm, setSuggestedManualTerm] = useState<string | null>(null);
   const [manualTerms, setManualTerms] = useState<string[]>([]);
+  const [aiMaskSuggestions, setAiMaskSuggestions] = useState<
+    readonly SemanticRedactionSuggestion[]
+  >([]);
+  const [aiMaskSource, setAiMaskSource] = useState<'on_device_ai' | 'local_heuristic' | null>(null);
+  const [isSuggestingMasks, setIsSuggestingMasks] = useState(false);
   const [disabledTokens, setDisabledTokens] = useState<Set<string>>(() => new Set());
   const [imageArtifact, setImageArtifact] = useState<ValidatedImageArtifact | null>(null);
   const [allowCloudFallback, setAllowCloudFallback] = useState(false);
@@ -255,6 +262,8 @@ function VaultDeskWorkbench(): React.JSX.Element {
     setActiveSampleId(null);
     setSuggestedManualTerm(null);
     setManualTerms([]);
+    setAiMaskSuggestions([]);
+    setAiMaskSource(null);
     setDisabledTokens(new Set());
     setImageArtifact(null);
     setLocalTriage(null);
@@ -276,6 +285,8 @@ function VaultDeskWorkbench(): React.JSX.Element {
     setActiveSampleId(sample.id);
     setSuggestedManualTerm(sample.suggestedManualTerm);
     setManualTerms([]);
+    setAiMaskSuggestions([]);
+    setAiMaskSource(null);
     setDisabledTokens(new Set());
     setLocalTriage(null);
     setCloudAudit(null);
@@ -651,7 +662,36 @@ function VaultDeskWorkbench(): React.JSX.Element {
         ? prev
         : [...prev, clean],
     );
+    setAiMaskSuggestions((prev) =>
+      prev.filter((item) => item.term.toLowerCase() !== clean.toLowerCase()),
+    );
   }, []);
+
+  const handleSuggestAiMasks = useCallback((): void => {
+    if (isSuggestingMasks || firewallSession.sanitizedPayload.sanitizedText.trim().length === 0) {
+      return;
+    }
+    setIsSuggestingMasks(true);
+    setActiveError(null);
+    void (async () => {
+      const res = await suggestSemanticRedactionsOnDevice(
+        firewallSession.sanitizedPayload.sanitizedText,
+        manualTerms,
+      );
+      setIsSuggestingMasks(false);
+      if (res.ok) {
+        setAiMaskSuggestions(res.data.suggestions);
+        setAiMaskSource(res.data.source);
+        setStatusAnnouncement(
+          res.data.suggestions.length > 0
+            ? `Found ${res.data.suggestions.length} additional confidential term suggestion(s) locally.`
+            : 'No additional unmasked confidential terms detected.',
+        );
+      } else {
+        setActiveError(res.error);
+      }
+    })();
+  }, [firewallSession.sanitizedPayload.sanitizedText, isSuggestingMasks, manualTerms]);
 
   const handleRemoveManualTerm = useCallback((term: string): void => {
     setManualTerms((prev) => prev.filter((item) => item !== term));
@@ -934,6 +974,10 @@ function VaultDeskWorkbench(): React.JSX.Element {
                     session={firewallSession}
                     manualTerms={manualTerms}
                     suggestedManualTerm={suggestedManualTerm}
+                    aiMaskSuggestions={aiMaskSuggestions}
+                    aiMaskSource={aiMaskSource}
+                    isSuggestingMasks={isSuggestingMasks}
+                    onSuggestAiMasks={handleSuggestAiMasks}
                     onAddManualTerm={handleAddManualTerm}
                     onRemoveManualTerm={handleRemoveManualTerm}
                     onToggleToken={handleToggleToken}

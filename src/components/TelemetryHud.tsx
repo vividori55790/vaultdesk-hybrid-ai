@@ -169,269 +169,172 @@ export function TelemetryHud(props: TelemetryHudProps): React.JSX.Element {
   return (
     <section
       aria-label="Live Hybrid AI Pipeline Status"
-      className="rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] p-4 shadow-[0_1px_2px_rgba(20,22,27,0.04)]"
+      className="rounded-2xl border border-[#E2DDD3] bg-[#FFFFFF] px-4 py-2.5 shadow-[0_1px_2px_rgba(20,22,27,0.04)]"
     >
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.09em] text-[#5A5F6D]">
-          Engine Runtime Status · Under the Hood
-        </span>
-        <span className="text-[11px] text-[#5A5F6D]">
-          Lit green/blue nodes show which engine is active right now
-        </span>
-      </div>
-
-      {/* Visual 3-Engine Runtime Strip (Unnumbered so it never conflicts with Workflow Steps 1-3) */}
-      <div className="grid grid-cols-1 items-stretch gap-2.5 md:grid-cols-[1fr_auto_1fr_auto_1fr]">
-        {/* Engine A: Local Privacy Firewall */}
-        <div
-          className={`flex flex-col justify-between rounded-xl border p-3 transition-all duration-300 ease-editorial ${
-            isFirewallActive
-              ? 'border-[#059669] bg-[#ECFDF5]/80 shadow-[0_4px_14px_rgba(5,150,105,0.10)] ring-2 ring-[#059669]/20'
-              : 'border-[#E5E0D6] bg-[#F7F5F0]/70'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#14161B]">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  isFirewallActive ? 'led-beacon bg-[#059669]' : 'bg-[#059669]/60'
-                }`}
-                aria-hidden="true"
-              />
-              <ShieldCheck className="h-4 w-4 text-[#059669]" aria-hidden="true" />
-              <span>Local PII Firewall</span>
-            </span>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide ${
-                isFirewallActive
-                  ? 'bg-[#059669] text-[#FFFFFF]'
-                  : 'border border-[#059669]/30 bg-[#D1FAE5] text-[#065F46]'
-              }`}
-            >
-              {isFirewallActive ? '● ACTIVE' : 'ALWAYS ON'}
-            </span>
-          </div>
-          <p className="mt-1.5 text-xs text-[#4B505C]">
-            {props.redactionCount > 0
-              ? `${props.redactionCount} sensitive item(s) masked in browser`
-              : 'Masks emails, phones, SSNs, cards & IBANs locally'}
-          </p>
-          <p className="mt-1 font-mono text-[11px] font-semibold text-[#065F46]">
-            Raw PII Sent: {props.rawPiiSentBytes} B · Image Sent: {props.imageBytesSentToCloud} B
-          </p>
-        </div>
-
-        <div className="hidden items-center justify-center md:flex" aria-hidden="true">
+      {/* Ultra-Compact 1-Line Engine Status Bar (Fits comfortably in 1 viewport!) */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 text-[11px]">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Engine 1: Local PII Firewall */}
           <div
-            className={`flex h-7 w-7 items-center justify-center rounded-full border transition-all duration-300 ${
-              isLocalActive
-                ? 'border-[#059669] bg-[#ECFDF5] text-[#059669]'
-                : 'border-[#E5E0D6] bg-[#F7F5F0] text-[#8B867C]'
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 transition-all duration-300 ${
+              isFirewallActive
+                ? 'border-[#059669] bg-[#ECFDF5] text-[#065F46] ring-1 ring-[#059669]/20'
+                : 'border-[#E5E0D6] bg-[#F7F5F0] text-[#3F4450]'
             }`}
           >
-            <ArrowRight className="h-3.5 w-3.5" />
-          </div>
-        </div>
-
-        {/* Node 2: On-Device AI (Chrome Gemini Nano) */}
-        <div
-          className={`flex flex-col justify-between rounded-xl border p-3 transition-all duration-300 ease-editorial ${
-            isLocalActive
-              ? 'border-[#059669] bg-[#ECFDF5]/85 shadow-[0_4px_16px_rgba(5,150,105,0.14)] ring-2 ring-[#059669]/25'
-              : 'border-[#E5E0D6] bg-[#F7F5F0]/70'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#14161B]">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  props.isRunningLocalTriage
-                    ? 'led-beacon bg-[#059669]'
-                    : isLocalActive
-                      ? 'bg-[#059669]'
-                      : props.nanoState === 'available'
-                        ? 'bg-[#10B981]/60'
-                        : 'bg-[#D97706]/70'
-                }`}
-                aria-hidden="true"
-              />
-              <Cpu
-                className={`h-4 w-4 ${
-                  nanoInfo.tone === 'emerald'
-                    ? 'text-[#059669]'
-                    : nanoInfo.tone === 'amber'
-                      ? 'text-[#B45309]'
-                      : 'text-[#4B505C]'
-                }`}
-                aria-hidden="true"
-              />
-              <span>On-Device AI (Nano 4)</span>
-            </span>
             <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide ${
+              className={`h-2 w-2 rounded-full ${
+                isFirewallActive ? 'led-beacon bg-[#059669]' : 'bg-[#059669]/60'
+              }`}
+              aria-hidden="true"
+            />
+            <ShieldCheck className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
+            <span className="font-semibold text-[#14161B]">Firewall</span>
+            <span className="font-mono text-[10px] font-bold text-[#065F46]">
+              {props.redactionCount > 0 ? `${props.redactionCount} masked` : 'ON'}
+            </span>
+          </div>
+
+          <ArrowRight className="hidden h-3 w-3 text-[#9CA3AF] sm:block" aria-hidden="true" />
+
+          {/* Engine 2: On-Device AI (Nano 4 / Gemma 4) */}
+          <div
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 transition-all duration-300 ${
+              isLocalActive
+                ? 'border-[#059669] bg-[#ECFDF5] text-[#065F46] ring-1 ring-[#059669]/25'
+                : 'border-[#E5E0D6] bg-[#F7F5F0] text-[#3F4450]'
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                props.isRunningLocalTriage
+                  ? 'led-beacon bg-[#059669]'
+                  : props.nanoState === 'available'
+                    ? 'bg-[#059669]'
+                    : 'bg-[#D97706]'
+              }`}
+              aria-hidden="true"
+            />
+            <Cpu
+              className={`h-3.5 w-3.5 ${
+                nanoInfo.tone === 'emerald'
+                  ? 'text-[#059669]'
+                  : nanoInfo.tone === 'amber'
+                    ? 'text-[#B45309]'
+                    : 'text-[#4B505C]'
+              }`}
+              aria-hidden="true"
+            />
+            <span className="font-semibold text-[#14161B]">On-Device AI</span>
+            <span
+              className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
                 props.isRunningLocalTriage
                   ? 'bg-[#059669] text-[#FFFFFF]'
-                  : isLocalActive
-                    ? 'bg-[#065F46] text-[#FFFFFF]'
-                    : nanoInfo.tone === 'emerald'
-                      ? 'border border-[#059669]/30 bg-[#D1FAE5] text-[#065F46]'
-                      : nanoInfo.tone === 'amber'
-                        ? 'border border-[#D97706]/30 bg-[#FEF3C7] text-[#92400E]'
-                        : 'border border-[#D4CFC4] bg-[#ECE8DF] text-[#3F4450]'
+                  : props.nanoState === 'available'
+                    ? 'bg-[#D1FAE5] text-[#065F46]'
+                    : 'bg-[#FEF3C7] text-[#92400E]'
               }`}
             >
               {props.isRunningLocalTriage
-                ? '● RUNNING'
-                : isLocalActive
-                  ? '● USED'
-                  : props.nanoState === 'available'
-                    ? 'LIVE'
-                    : 'FALLBACK'}
-            </span>
-          </div>
-          <p className="mt-1.5 text-xs text-[#4B505C]">{nanoInfo.label}</p>
-          <div className="mt-1 flex items-center justify-between gap-2">
-            <span className="font-mono text-[11px] text-[#5A5F6D]">
-              Budget: {props.tokenBudget.estimatedTokens.toLocaleString()} /{' '}
-              {props.tokenBudget.limitTokens.toLocaleString()} tok
+                ? 'RUNNING'
+                : props.nanoState === 'available'
+                  ? 'LIVE'
+                  : 'FALLBACK'}
             </span>
             {canWarmNano && (
               <button
                 type="button"
                 onClick={props.onInitializeNano}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#059669]/40 bg-[#FFFFFF] px-2 py-0.5 text-[10px] font-semibold text-[#065F46] transition-colors duration-200 ease-editorial hover:bg-[#ECFDF5]"
+                className="ml-0.5 inline-flex items-center gap-0.5 rounded border border-[#059669]/40 bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-semibold text-[#065F46] hover:bg-[#ECFDF5]"
               >
-                <Download className="h-3 w-3" aria-hidden="true" />
+                <Download className="h-2.5 w-2.5" aria-hidden="true" />
                 {props.nanoState === 'available'
-                  ? 'Verify Nano'
+                  ? 'Verify'
                   : props.nanoState === 'downloadable'
                     ? 'Download'
-                    : 'Re-check Nano'}
+                    : 'Check'}
               </button>
             )}
           </div>
-        </div>
 
-        <div className="hidden items-center justify-center md:flex" aria-hidden="true">
+          <ArrowRight className="hidden h-3 w-3 text-[#9CA3AF] sm:block" aria-hidden="true" />
+
+          {/* Engine 3: Cloud AI (Firebase Spark) */}
           <div
-            className={`flex h-7 w-7 items-center justify-center rounded-full border transition-all duration-300 ${
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 transition-all duration-300 ${
               isCloudActive
-                ? 'border-[#0284C7] bg-[#F0F9FF] text-[#0284C7]'
-                : 'border-[#E5E0D6] bg-[#F7F5F0] text-[#8B867C]'
+                ? 'border-[#0284C7] bg-[#F0F9FF] text-[#075985] ring-1 ring-[#0284C7]/25'
+                : 'border-[#E5E0D6] bg-[#F7F5F0] text-[#3F4450]'
             }`}
           >
-            <ArrowRight className="h-3.5 w-3.5" />
-          </div>
-        </div>
-
-        {/* Node 3: Cloud AI (Firebase AI Logic + App Check) */}
-        <div
-          className={`flex flex-col justify-between rounded-xl border p-3 transition-all duration-300 ease-editorial ${
-            isCloudActive
-              ? 'border-[#0284C7] bg-[#F0F9FF] shadow-[0_4px_16px_rgba(2,132,199,0.14)] ring-2 ring-[#0284C7]/25'
-              : 'border-[#E5E0D6] bg-[#F7F5F0]/70'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#14161B]">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  props.isRunningCloudEscalation
-                    ? 'led-beacon bg-[#0284C7]'
-                    : isCloudActive
-                      ? 'bg-[#0284C7]'
-                      : props.isOnline
-                        ? 'bg-[#0284C7]/50'
-                        : 'bg-[#D97706]'
-                }`}
-                aria-hidden="true"
-              />
-              <Cloud
-                className={`h-4 w-4 ${
-                  cloudInfo.tone === 'sky' ? 'text-[#0369A1]' : 'text-[#4B505C]'
-                }`}
-                aria-hidden="true"
-              />
-              <span>Cloud AI (Firebase)</span>
-            </span>
             <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide ${
+              className={`h-2 w-2 rounded-full ${
                 props.isRunningCloudEscalation
-                  ? 'bg-[#0284C7] text-[#FFFFFF]'
-                  : isCloudActive
-                    ? 'bg-[#075985] text-[#FFFFFF]'
-                    : props.isOnline
-                      ? 'border border-[#0369A1]/30 bg-[#E0F2FE] text-[#075985]'
-                      : 'border border-[#D97706]/30 bg-[#FEF3C7] text-[#92400E]'
+                  ? 'led-beacon bg-[#0284C7]'
+                  : props.isOnline
+                    ? 'bg-[#0284C7]'
+                    : 'bg-[#D97706]'
               }`}
-            >
+              aria-hidden="true"
+            />
+            <Cloud
+              className={`h-3.5 w-3.5 ${
+                cloudInfo.tone === 'sky' ? 'text-[#0369A1]' : 'text-[#4B505C]'
+              }`}
+              aria-hidden="true"
+            />
+            <span className="font-semibold text-[#14161B]">Cloud AI</span>
+            <span className="inline-flex items-center gap-0.5 rounded bg-[#E0F2FE] px-1.5 py-0.5 text-[10px] font-bold text-[#075985]">
               {props.isRunningCloudEscalation ? (
-                '● RUNNING'
-              ) : isCloudActive ? (
-                '● USED'
+                'RUNNING'
+              ) : props.isOnline ? (
+                <>
+                  <Wifi className="h-2.5 w-2.5" aria-hidden="true" />
+                  ONLINE
+                </>
               ) : (
                 <>
-                  {props.isOnline ? (
-                    <Wifi className="h-2.5 w-2.5" aria-hidden="true" />
-                  ) : (
-                    <WifiOff className="h-2.5 w-2.5" aria-hidden="true" />
-                  )}
-                  {props.isOnline ? 'ONLINE' : 'OFFLINE'}
+                  <WifiOff className="h-2.5 w-2.5" aria-hidden="true" />
+                  OFFLINE
                 </>
               )}
             </span>
           </div>
-          <p className="mt-1.5 text-xs text-[#4B505C]">{cloudInfo.label}</p>
-          <p className="mt-1 flex items-center gap-1.5 text-[11px] text-[#5A5F6D]">
+        </div>
+
+        {/* Right Side: Compact Proof Metrics + Setup Toggle */}
+        <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-[#5A5F6D]">
+          <span className="font-mono font-semibold text-[#065F46]">
+            Raw PII Sent: {props.rawPiiSentBytes} B · Image Sent: {props.imageBytesSentToCloud} B
+          </span>
+          <span className="hidden items-center gap-1 lg:inline-flex">
             <Lock className="h-3 w-3 text-[#059669]" aria-hidden="true" />
-            <span>
-              {formatAppCheckLabel(props.appCheckStatus)} · {props.cloudModelName}
+            <span>{formatAppCheckLabel(props.appCheckStatus)}</span>
+          </span>
+          {props.inferenceSource !== null && (
+            <span aria-live="polite" className="hidden items-center gap-1 font-medium text-[#14161B] xl:inline-flex">
+              <Activity className="h-3 w-3 text-[#059669]" aria-hidden="true" />
+              <span>
+                {props.inferenceSource.toUpperCase()}
+                {props.latencyMs !== null ? ` (${props.latencyMs}ms)` : ''}
+              </span>
             </span>
-          </p>
-        </div>
-      </div>
-
-      {/* Compact Bottom Telemetry & Live AI Setup Toggle */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E8E4DB] pt-2.5 text-[11px]">
-        <div className="flex flex-wrap items-center gap-3 text-[#5A5F6D]">
-          <span aria-live="polite" className="inline-flex items-center gap-1.5 font-medium text-[#14161B]">
-            <Activity className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
-            <span>
-              Last Run:{' '}
-              <strong>
-                {props.inferenceSource === 'on_device'
-                  ? 'AI-Generated · ON_DEVICE'
-                  : props.inferenceSource === 'in_cloud'
-                    ? 'AI-Generated · IN_CLOUD'
-                    : props.inferenceSource === 'local_deterministic_only'
-                      ? 'LOCAL_DETERMINISTIC_ONLY (Rule Engine Fallback)'
-                      : 'Waiting for your document'}
-              </strong>
-              {props.latencyMs !== null ? ` (${props.latencyMs} ms)` : ''}
-            </span>
-          </span>
-          <span className="hidden text-[#CFC9BC] sm:inline" aria-hidden="true">
-            |
-          </span>
-          <span className="hidden text-[#5A5F6D] sm:inline">
-            Remote Config: {props.remoteConfigStatus}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setShowSetupGuide((prev) => !prev)}
-          aria-expanded={showSetupGuide}
-          className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D4CFC4] bg-[#F7F5F0] px-2.5 text-[11px] font-semibold text-[#075985] transition-colors duration-200 ease-editorial hover:bg-[#ECE8DF]"
-        >
-          <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>How to enable Live AI engines</span>
-          {showSetupGuide ? (
-            <ChevronUp className="h-3 w-3" aria-hidden="true" />
-          ) : (
-            <ChevronDown className="h-3 w-3" aria-hidden="true" />
           )}
-        </button>
+          <button
+            type="button"
+            onClick={() => setShowSetupGuide((prev) => !prev)}
+            aria-expanded={showSetupGuide}
+            className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#D4CFC4] bg-[#F7F5F0] px-2.5 text-[11px] font-semibold text-[#075985] transition-colors duration-200 ease-editorial hover:bg-[#ECE8DF]"
+          >
+            <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>How to enable Live AI engines</span>
+            {showSetupGuide ? (
+              <ChevronUp className="h-3 w-3" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-3 w-3" aria-hidden="true" />
+            )}
+          </button>
+        </div>
       </div>
 
       {showSetupGuide && (

@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InferenceMode, InferenceSource, getGenerativeModel } from 'firebase/ai';
 import { type FirebaseRuntime } from '../firebaseClient';
-import { runCloudEscalation, runLocalTriage } from '../hybridRouter';
+import {
+  runCloudEscalation,
+  runLocalTriage,
+  suggestSemanticRedactionsOnDevice,
+} from '../hybridRouter';
 import { buildFirewallSession } from '../piiFirewall';
 import { DEFAULT_REMOTE_CONFIG, NON_ADVICE_DISCLAIMER, type ValidatedImageArtifact } from '../schemas';
 
@@ -256,6 +260,31 @@ describe('hybridRouter', () => {
     expect(phases).toContain('prefill');
     expect(phases).toContain('generating');
     expect(mockDestroy).toHaveBeenCalled();
+  });
+
+  it('suggests verbatim semantic redactions via on-device LLM while filtering out hallucinated terms', async () => {
+    Reflect.set(globalThis, 'LanguageModel', {
+      availability: vi.fn().mockResolvedValue('available'),
+      create: vi.fn().mockResolvedValue({
+        prompt: vi.fn().mockResolvedValue(
+          'Project Borealis | Internal codename\nApex Meridian LLC | Company name\nHallucinated Fake Corp | Not in doc',
+        ),
+        destroy: vi.fn(),
+      }),
+    });
+
+    const res = await suggestSemanticRedactionsOnDevice(
+      'Work on Project Borealis for Apex Meridian LLC under [PERSON_1].',
+      [],
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.data.source).toBe('on_device_ai');
+      const terms = res.data.suggestions.map((s) => s.term);
+      expect(terms).toContain('Project Borealis');
+      expect(terms).toContain('Apex Meridian LLC');
+      expect(terms).not.toContain('Hallucinated Fake Corp');
+    }
   });
 
   it('rejects empty sanitized payload before invoking Cloud Escalation', async () => {

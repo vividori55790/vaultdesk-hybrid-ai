@@ -8,9 +8,11 @@ import {
   Loader2,
   Plus,
   ShieldCheck,
+  Sparkles,
   Tag,
   X,
 } from 'lucide-react';
+import { type SemanticRedactionSuggestion } from '../lib/hybridRouter';
 import { type FirewallSession } from '../lib/piiFirewall';
 import { playRedactionClick } from '../lib/studioSound';
 import { PrivacyBoundaryIndicator } from './PrivacyBoundaryIndicator';
@@ -19,6 +21,10 @@ export interface FirewallPaneProps {
   readonly session: FirewallSession;
   readonly manualTerms: readonly string[];
   readonly suggestedManualTerm: string | null;
+  readonly aiMaskSuggestions: readonly SemanticRedactionSuggestion[];
+  readonly aiMaskSource: 'on_device_ai' | 'local_heuristic' | null;
+  readonly isSuggestingMasks: boolean;
+  readonly onSuggestAiMasks: () => void;
   readonly onAddManualTerm: (term: string) => void;
   readonly onRemoveManualTerm: (term: string) => void;
   readonly onToggleToken: (token: string) => void;
@@ -168,7 +174,66 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             Mask
           </button>
+          <button
+            type="button"
+            disabled={
+              props.isSuggestingMasks || props.session.rawText.trim().length === 0
+            }
+            onClick={props.onSuggestAiMasks}
+            title="Use On-Device Local AI (0 B sent to cloud) to spot confidential names, codenames & organizations regex missed"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#0284C7]/40 bg-[#F0F9FF] px-3 text-xs font-semibold text-[#075985] transition-colors duration-200 ease-editorial hover:bg-[#E0F2FE] disabled:opacity-45"
+          >
+            {props.isSuggestingMasks ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>{props.isSuggestingMasks ? 'Scanning…' : 'AI Suggest Masks'}</span>
+          </button>
         </form>
+
+        {/* Local AI Semantic Mask Suggestions */}
+        {props.aiMaskSuggestions.length > 0 && (
+          <div className="dossier-enter mt-2.5 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF]/80 p-2.5">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[#075985]">
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                {props.aiMaskSource === 'on_device_ai'
+                  ? 'On-Device AI Mask Suggestions (0 B Cloud)'
+                  : 'Local Entity Suggestions (0 B Cloud)'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  playRedactionClick(true);
+                  for (const s of props.aiMaskSuggestions) {
+                    props.onAddManualTerm(s.term);
+                  }
+                }}
+                className="text-[11px] font-semibold text-[#075985] underline-offset-2 hover:underline"
+              >
+                Mask All ({props.aiMaskSuggestions.length})
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {props.aiMaskSuggestions.map((item) => (
+                <button
+                  key={`ai-sug-${item.term}`}
+                  type="button"
+                  onClick={() => {
+                    playRedactionClick(true);
+                    props.onAddManualTerm(item.term);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#0284C7]/45 bg-[#FFFFFF] px-2.5 py-0.5 text-[11px] font-medium text-[#0C4A6E] transition-colors hover:bg-[#E0F2FE]"
+                >
+                  <Plus className="h-3 w-3 text-[#0284C7]" aria-hidden="true" />
+                  <span>{item.term}</span>
+                  <span className="text-[10px] text-[#5A5F6D]">· {item.reason}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {(showSuggestedChip || props.manualTerms.length > 0 || props.session.entries.length > 0) && (
           <div className="mt-2.5 flex max-h-24 flex-wrap items-center gap-1.5 overflow-y-auto">
