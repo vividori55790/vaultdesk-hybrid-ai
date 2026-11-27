@@ -815,41 +815,26 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
               {props.aiMaskSuggestions.map((item) => {
                 const inferred = inferCategoryFromReason(item.reason);
                 return (
-                  <span
+                  <button
                     key={`ai-sug-${item.term}`}
-                    className="inline-flex items-center overflow-hidden rounded-full border border-[#0284C7]/50 bg-[#E0F2FE]/80 text-[11px] font-medium text-[#0C4A6E]"
+                    type="button"
+                    onClick={() => {
+                      playRedactionClick(false);
+                      props.onDismissAiSuggestion?.(item.term);
+                    }}
+                    title={`Click capsule to deselect "${item.term}" from AI batch`}
+                    className="group inline-flex items-center gap-1.5 rounded-full border border-[#0284C7]/50 bg-[#E0F2FE]/85 px-2.5 py-0.5 text-[11px] font-medium text-[#0C4A6E] transition-all hover:border-[#0284C7] hover:bg-[#BAE6FD] hover:line-through"
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playRedactionClick(true);
-                        props.onAddManualTerm(item.term, inferred);
-                      }}
-                      title={`Apply mask [${inferred}] for "${item.term}" now`}
-                      className="inline-flex items-center gap-1 py-0.5 pl-2.5 pr-1.5 transition-colors hover:bg-[#BAE6FD]"
-                    >
-                      <Plus className="h-3 w-3 text-[#0284C7]" aria-hidden="true" />
-                      <span>{item.term}</span>
-                      <span className="font-mono text-[10px] text-[#0369A1]">[{inferred}]</span>
-                      {item.occurrences !== undefined && item.occurrences > 1 && (
-                        <span className="text-[10px] text-[#5A5F6D]">×{item.occurrences}</span>
-                      )}
-                    </button>
-                    {props.onDismissAiSuggestion && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playRedactionClick(false);
-                          props.onDismissAiSuggestion?.(item.term);
-                        }}
-                        aria-label={`Deselect AI suggestion ${item.term}`}
-                        title={`Deselect "${item.term}"`}
-                        className="border-l border-[#0284C7]/25 px-1.5 py-0.5 text-[#0369A1] transition-colors hover:bg-[#BAE6FD] hover:text-[#0C4A6E]"
-                      >
-                        <X className="h-2.5 w-2.5" aria-hidden="true" />
-                      </button>
+                    <span>{item.term}</span>
+                    <span className="font-mono text-[10px] text-[#0369A1]">[{inferred}]</span>
+                    {item.occurrences !== undefined && item.occurrences > 1 && (
+                      <span className="text-[10px] text-[#5A5F6D]">×{item.occurrences}</span>
                     )}
-                  </span>
+                    <X
+                      className="h-2.5 w-2.5 text-[#0369A1] opacity-70 transition-opacity group-hover:opacity-100"
+                      aria-hidden="true"
+                    />
+                  </button>
                 );
               })}
             </div>
@@ -1055,23 +1040,23 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
             {stagedTerms.map((term) => {
               const count = countPhraseOccurrences(props.session.rawText, term);
               return (
-                <span
+                <button
                   key={`staged-${term}`}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/45 bg-[#FFFFFF] px-2.5 py-0.5 text-[11px] font-semibold text-[#14161B]"
+                  type="button"
+                  onClick={() => {
+                    playRedactionClick(false);
+                    setStagedTerms((prev) => prev.filter((existing) => existing !== term));
+                  }}
+                  title={`Click capsule to deselect "${term}" from staged batch`}
+                  className="group inline-flex items-center gap-1.5 rounded-full border border-[#F59E0B]/55 bg-[#FFFFFF] px-2.5 py-0.5 text-[11px] font-semibold text-[#92400E] transition-all hover:border-[#D97706] hover:bg-[#FEF3C7] hover:line-through"
                 >
                   <span>{term}</span>
                   {count > 1 && <span className="font-mono text-[10px] text-[#B45309]">×{count}</span>}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setStagedTerms((prev) => prev.filter((existing) => existing !== term))
-                    }
-                    aria-label={`Remove ${term} from staged batch`}
-                    className="rounded-full p-0.5 text-[#5A5F6D] hover:bg-[#FEF3C7] hover:text-[#92400E]"
-                  >
-                    <X className="h-2.5 w-2.5" aria-hidden="true" />
-                  </button>
-                </span>
+                  <X
+                    className="h-2.5 w-2.5 text-[#B45309] opacity-70 transition-opacity group-hover:opacity-100"
+                    aria-hidden="true"
+                  />
+                </button>
               );
             })}
           </div>
