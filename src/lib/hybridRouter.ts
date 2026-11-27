@@ -1202,7 +1202,7 @@ function extractHeuristicSensitiveTerms(sanitizedText: string): SemanticRedactio
 export async function suggestSemanticRedactionsOnDevice(
   sanitizedText: string,
   alreadyMaskedTerms: readonly string[],
-  timeoutMs = 35000,
+  timeoutMs = 180000,
   signal?: AbortSignal,
   onProgress?: (event: OnDeviceProgressEvent) => void,
 ): Promise<Result<SemanticRedactionResult, AppError>> {

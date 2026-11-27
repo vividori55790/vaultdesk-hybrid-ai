@@ -691,7 +691,7 @@ function VaultDeskWorkbench(): React.JSX.Element {
       const res = await suggestSemanticRedactionsOnDevice(
         firewallSession.sanitizedPayload.sanitizedText,
         manualRules.map((r) => r.term),
-        25000,
+        180000,
         controller.signal,
         (ev) => {
           if (controller.signal.aborted) return;

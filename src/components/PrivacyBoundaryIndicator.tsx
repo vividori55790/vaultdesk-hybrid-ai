@@ -7,6 +7,7 @@ export interface PrivacyBoundaryIndicatorProps {
   readonly isRunningLocalTriage: boolean;
   readonly isRunningCloudEscalation: boolean;
   readonly isOnline: boolean;
+  readonly humanVerified?: boolean;
   readonly compact?: boolean;
 }
 
@@ -28,7 +29,7 @@ export function PrivacyBoundaryIndicator(
           <span>Browser Privacy Boundary</span>
         </span>
         <span className="inline-flex items-center gap-1 rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#065F46]">
-          {props.rawPiiSentBytes} B PII · {props.imageBytesSentToCloud} B Image
+          {props.rawPiiSentBytes} B Known PII · {props.imageBytesSentToCloud} B Image
         </span>
       </div>
 
@@ -83,8 +84,10 @@ export function PrivacyBoundaryIndicator(
               </>
             ) : props.isRunningLocalTriage ? (
               <span className="text-[#065F46]">Sealed</span>
+            ) : props.humanVerified ? (
+              <span className="text-[#065F46]">Reviewed</span>
             ) : (
-              <span>0 B Leak</span>
+              <span className="text-[#B45309]">Verify First</span>
             )}
           </span>
         </div>

@@ -167,6 +167,7 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
   const [showAllTokens, setShowAllTokens] = useState(false);
   const [customInput, setCustomInput] = useState('');
   const [stagedTerms, setStagedTerms] = useState<string[]>([]);
+  const [hasHumanReviewed, setHasHumanReviewed] = useState(false);
   const [wordBrush, setWordBrush] = useState<{
     readonly segKey: string;
     readonly anchorIdx: number;
@@ -513,7 +514,12 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
     );
   };
 
+  useEffect(() => {
+    setHasHumanReviewed(false);
+  }, [props.session.sanitizedPayload.sanitizedText]);
+
   const canEscalate =
+    hasHumanReviewed &&
     props.isOnline &&
     props.session.sanitizedPayload.sanitizedText.trim().length > 0 &&
     props.session.leakedActiveCount === 0 &&
@@ -1202,17 +1208,35 @@ export function FirewallPane(props: FirewallPaneProps): React.JSX.Element {
           isRunningLocalTriage={props.isRunningLocalTriage}
           isRunningCloudEscalation={props.isRunningCloudEscalation}
           isOnline={props.isOnline}
+          humanVerified={hasHumanReviewed}
           compact
         />
       </div>
 
       {/* Explicit Human Consent Gate + Local Scan Option */}
       <div className="mt-3.5 space-y-2.5 border-t border-[#E8E4DB] pt-3.5">
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#F59E0B]/45 bg-[#FFFBEB] px-3 py-2.5 text-xs text-[#92400E] transition-colors hover:bg-[#FEF3C7]/70">
+          <input
+            type="checkbox"
+            checked={hasHumanReviewed}
+            onChange={(e) => {
+              playRedactionClick(e.target.checked);
+              setHasHumanReviewed(e.target.checked);
+            }}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#D97706] bg-[#FFFFFF] text-[#047857]"
+          />
+          <span>
+            <strong className="text-[#78350F]">Required Human Check (Cloud Gate):</strong> Automated
+            patterns cannot guarantee 100% detection. I have inspected the masked text above and
+            confirmed no unmasked private details remain before sending to Cloud.
+          </span>
+        </label>
+
         <div className="flex items-center justify-between gap-2 text-[11px] text-[#065F46]">
           <span className="inline-flex items-center gap-1 font-medium">
             <ShieldCheck className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
             <span>
-              {props.session.rawPiiSentBytes} B PII ·{' '}
+              {props.session.rawPiiSentBytes} B known PII ·{' '}
               {props.session.sanitizedPayload.imageBytesIncluded} B image
             </span>
           </span>
