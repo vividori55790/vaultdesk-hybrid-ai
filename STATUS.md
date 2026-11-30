@@ -5,14 +5,14 @@
 ## 1. Executive Snapshot (5초 요약)
 | 항목 | 상태 |
 | --- | --- |
-| **Stage** | `HQ_AUDIT_PASSED_READY_FOR_GATE3` |
+| **Stage** | `SUBMITTED_FROZEN_V1` |
 | **Target Track(s)** | `Best Web/Chrome App` (\$3,000) + `1st/2nd Runner Up` (\$7,000 / \$4,000) |
-| **Deadline (KST)** | **2026-12-01 07:00 KST** *(목표 출하: 2026-11-29)* |
-| **\$0 Zero-Cost Compliance** | `VERIFIED_PASS` (Firebase Spark + Gemini Developer API + Chrome Nano, Vertex/Blaze 0건) |
+| **Deadline (KST)** | **2026-12-01 07:00 KST** *(출하 완료: 2026-11-30 14:08 KST)* |
+| **\$0 Zero-Cost Compliance** | `VERIFIED_PASS` (Firebase Spark + Hosting + Gemini Developer API + Chrome Built-in AI, Vertex/Blaze 0건) |
 | **Compliance Gate (`COMPLIANCE.md`)** | `PASS` *(PIPA/GDPR/AI 기본법 제31조/EU AI Act 제50조/Gemini 무료티어 고지/비자문 면책/FTC 과장금지/WCAG 2.1 AA/Apache-2.0 원문/PRIVACY.md 구현 완료)* |
 | **Gate 2 (CEO Spec Approval)** | `APPROVED` *(2026-11-26 CEO 승인 + Ring 0~3 구현 및 `npm run verify` 통과)* |
-| **HQ Direct Anti-Slop Audit** | `PASS` *(2026-11-26 HQ 직접 코드·예외·Compliance·Headless Chrome 실렌더링 검수 통과)* |
-| **Gate 3 (CEO Final Ship)** | `PENDING` *(CEO 시각 UX 확인 + Firebase `.env` 배포 + YouTube Public 3분 이하 영상 후 출하)* |
+| **HQ Direct Anti-Slop Audit** | `PASS` *(2026-11-26~30 코드·예외·Compliance·라이브 On-Device & Cloud E2E 검수 통과)* |
+| **Gate 3 (CEO Final Ship)** | `SHIPPED` *(2026-11-30 — Live: https://vaultdesk-b018d.web.app · Repo: https://github.com/vividori55790/vaultdesk-hybrid-ai · Tag: `v1.0.0-submission`)* |
 
 ---
 
@@ -97,7 +97,7 @@ flowchart LR
   - [ ] 실제 배포 URL 시크릿창 검증: Desktop(`1440×900`) + Mobile(`390×844`) + Offline 전환 + 콘솔 에러 0
   - [ ] 릴리스 태그 `v1.0.0-submission` 생성 & 마감(12/01 07:00 KST) 이후 심사 종료(12/16)까지 `main` 브랜치 동결
 - **알려진 한계 / 솔직한 리스크**:
-  - Chrome Built-in AI(Gemini Nano 4)는 Chrome Desktop 139+(`chrome://flags` → `Gemma 4 for Built-in AI` 활성) 환경에서 온디바이스 실행되며, 미지원 브라우저에서는 결정론적 로컬 PII 방화벽 + 클라우드 폴백(`inferenceSource` 투명 표시)으로 안전 동작함.
+  - Chrome Built-in AI(Gemini Nano / Gemma 4)는 Chrome Desktop 139+(`chrome://flags` → `#prompt-api-for-gemini-nano-multimodal-input` / `#gemma4-for-built-in-ai` 활성) 환경에서 온디바이스 실행되며, 미지원 브라우저에서는 결정론적 로컬 PII 방화벽 + 로컬 규칙 폴백(`inferenceSource` 투명 표시)으로 안전 동작함.
   - 결정론적 PII 마스킹은 Best-Effort이며 비표준 고유명사는 사용자가 Payload Inspector의 수동 마스킹 오버라이드로 보완하도록 설계함.
   - `.env` 실키 미설정 상태에서는 Firebase Cloud Escalation이 `FIREBASE_NOT_CONFIGURED` 안내를 반환하며(실제 Firebase 프로젝트 연결 후 라이브 클라우드 검증 필요).
   - `npm audit --omit=dev` 상 `@grpc/grpc-js` 경고가 공식 `firebase@13`의 미사용 `@firebase/firestore` 전이 의존성에서 발생하나, VaultDesk는 Firestore를 import하지 않으며 Vite 프로덕션 번들(`dist/`)에서 완전히 Tree-Shake 제거됨.
@@ -105,6 +105,6 @@ flowchart LR
 ---
 
 ## 5. Post-Ship 5-Line Post-Mortem (Knowledge Loop)
-- **What worked best**: *(출하 후 기입)*
-- **What broke or slowed us down**: *(출하 후 기입)*
-- **Rule / SDLC lesson to carry into next project**: *(출하 후 기입)*
+- **What worked best**: Firebase AI Logic (`PREFER_ON_DEVICE` / `PREFER_IN_CLOUD` + `gemini-3.5-flash-lite` Spark 무료 티어) + App Check + Firebase Hosting(`https://vaultdesk-b018d.web.app`)까지 \$0으로 실환경 E2E(`3,282ms`) 완주 및 Clean-Room GitHub Actions CI 통과.
+- **What broke or slowed us down**: 총 36커밋 중 24건+이 스펙 미확정 채팅 핑퐁 UX 수정이었고, `hybridRouter.ts`(1,618줄)·`FirewallPane.tsx`(1,304줄)·`App.tsx`(1,271줄) 모놀리스 비대화로 인간 가독성과 직접 코딩 여지가 사라졌으며, 모킹 테스트가 App Check 400/`recaptcha-error`·다크모드 미적용을 가려 마감 직전 수동 디버깅이 발생함.
+- **Rule / SDLC lesson to carry into next project**: ① `HUMAN_OWNED` 코어 20%(≤ 150줄) 스텁+Red 테스트 분리로 CEO 직접 구현 복원 ② `runner.py`에 비테스트 소스 `≤ 350 LOC` 하드 캡(L3) 강제 ③ 첫 30분 Day-0 `Walking Skeleton` 실배포 우선 ④ 10줄 UX 계약서 + 배치 검수(핑퐁 금지) ⑤ `TEMPLATES/verify-ui.mjs` Headless Chrome 자동 QA(`Desktop/Mobile` · `light/dark` · 오버플로우 0 · 콘솔 에러 0) 필수 편입.

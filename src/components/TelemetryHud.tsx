@@ -197,7 +197,7 @@ export function TelemetryHud(props: TelemetryHudProps): React.JSX.Element {
 
           <ArrowRight className="hidden h-3 w-3 text-[#9CA3AF] sm:block" aria-hidden="true" />
 
-          {/* Engine 2: On-Device AI (Nano 4 / Gemma 4) */}
+          {/* Engine 2: On-Device AI (Chrome Built-in AI: Gemini Nano / Gemma 4) */}
           <div
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 transition-all duration-300 ${
               isLocalActive
@@ -369,7 +369,7 @@ export function TelemetryHud(props: TelemetryHudProps): React.JSX.Element {
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-semibold text-[#065F46]">
-                On-Device AI (Chrome Gemini Nano 4 — $0)
+                On-Device AI (Chrome Built-in AI: Gemini Nano / Gemma 4 — $0)
               </p>
               <a
                 href="https://developer.chrome.com/docs/ai/built-in"

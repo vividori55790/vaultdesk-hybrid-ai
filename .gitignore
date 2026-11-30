@@ -26,5 +26,8 @@ __pycache__/
 venv/
 .pytest_cache/
 
+# Firebase CLI cache
+.firebase/
+
 # Antigravity SDK Runner Logs
 .antigravity_runs/

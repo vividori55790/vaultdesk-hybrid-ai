@@ -8,45 +8,37 @@
 
 ---
 
-## [0:00 – 0:15] 15-Second Wow Hook (Offline On-Device Proof)
-- **Visual**: Split screen — Chrome DevTools Network tab set to **Offline** on the right; VaultDesk Workbench on the left.
-- **Action**: Click **"Load Sample: Freelance Contract"** (synthetic dummy data), then click **"Run Local Redact & Triage"**.
-- **HUD Callout**: Telemetry HUD lights up `AI-Generated · ON_DEVICE` (or `LOCAL_DETERMINISTIC_ONLY` if Nano unavailable), `Raw PII Sent to Cloud: 0 B`, `Image Bytes Sent: 0 B`, `0ms network egress`.
+## [0:00 – 0:20] 15-Second Wow Hook (3D Editorial Hero + Offline On-Device Proof)
+- **Visual**: Show the frameless 3D cycling hero (`Legal Contract → Clinic Note → Card Ledger`), accept the Privacy & AI Notice, load **"Freelance Contract"** (synthetic dummy PII), and set Chrome DevTools Network tab to **Offline**.
+- **Action**: Click **"Run Local Private Triage"** (Direct Step 1 → Step 3 path, `0 B` network).
+- **HUD Callout**: 4-stage live On-Device GPU progress cards + live token stream → `AI-Generated · ON_DEVICE`, `Raw PII Sent: 0 B · Image Sent: 0 B`.
 - **Narration**:
-  > "Every day, people paste confidential contracts, medical notes, and receipts into cloud AI chats—losing privacy and failing completely offline. This is **VaultDesk**, built with Firebase AI Logic Hybrid Inference. Watch: our browser is completely offline. With one click, VaultDesk redacts sensitive identifiers locally and runs Gemini Nano right on-device—zero bytes leave the browser."
+  > "Every day, people paste confidential contracts, medical notes, and financial records straight into cloud AI chats—risking irreversible PII leaks and failing completely offline. This is **VaultDesk**, built with Firebase AI Logic Hybrid Inference. Watch: our browser is completely offline. With one click, VaultDesk masks identifiers locally and streams a private triage report right on the browser's GPU—zero bytes leave the machine."
 
 ---
 
-## [0:15 – 0:55] Multimodal Offline Scan + Manual Redaction Override
-- **Visual**: Load the built-in **Synthetic Receipt PNG** (or drag-and-drop a JPEG/PNG). Show magic-byte & size validation badge and token budget meter (`9,216` on-device limit).
+## [0:20 – 1:05] Mandatory Step 2 Cloud Firewall, De-Specificity Shield & Human Review Gate
+- **Visual**: Go to **Step 2 (`2. Cloud Firewall`)** — full-width Payload Inspector showing Side-by-Side raw vs. masked text (`[PERSON_1]`, `[IBAN_1]`) + **De-Specificity Shield** generalizing identifying verbs, dates, and amounts.
 - **Action**:
-  1. Run local multimodal triage (`InferenceMode.PREFER_ON_DEVICE`).
-  2. Switch to the **Outbound Payload Inspector** (center pane) showing side-by-side raw vs. sanitized text (`[PERSON_1]`, `[EMAIL_1]`, `[IBAN_1]`).
-  3. Demonstrate **Manual Redaction Override**: type a custom project codename (`Project Borealis`) into Custom Redact Term and toggle an individual token.
+  1. Click **`✨ AI Suggest Masks`** (on-device chunked value-only scan) and click an inline sky-blue AI suggestion or sweep custom words with **`Tap-Word Pick`** to batch-redact them into `[CUSTOM]` tokens.
+  2. Point out the honest `"Verify First · 0 B Known PII"` boundary indicator and tick the **mandatory Human Review Sign-off checkbox** to unlock Cloud escalation.
 - **Narration**:
-  > "VaultDesk supports both text and JPEG/PNG document images locally via Chrome's Prompt API and Gemini Nano. Because automated regex is best-effort, our Payload Inspector shows you the exact sanitized JSON side-by-side and lets you add manual redaction overrides before anything can leave your machine."
+  > "Automated regex alone can never guarantee zero leaks. That's why Cloud escalation is locked behind a mandatory Step 2 Firewall. Users can run an on-device AI value scanner, sweep custom confidential phrases with a highlighter brush, generalize identifying amounts and dates with De-Specificity Shield, and must explicitly sign off before any masked text can leave the browser."
 
 ---
 
-## [0:55 – 1:45] Explicit Cloud Escalation + Firebase App Check & Remote Config
-- **Visual**: Uncheck **Offline** in DevTools. Point out the disabled/gated state until user explicitly clicks **"Approve & Escalate Sanitized Text to Cloud"**. Show Telemetry HUD updating with `AI-Generated · IN_CLOUD`, `inferenceSource: IN_CLOUD`, `App Check: Active`, `Remote Config: Synced`.
+## [1:05 – 1:55] Live Cloud Deep Audit + Firebase App Check & Local Rehydration
+- **Visual**: Uncheck **Offline** in DevTools. Click **"Approve Masked Text & Run Cloud Deep Audit"**.
 - **Action**:
-  1. Click **"Approve & Escalate Sanitized Text to Cloud"**.
-  2. Show structured Risk Audit Cards returned from `firebase/ai` (`GoogleAIBackend`, `InferenceMode.PREFER_IN_CLOUD`, `responseSchema` + Zod validation).
-  3. Toggle **Local Rehydration** ON/OFF to restore `[PERSON_1]` context locally in-browser without ever sending raw PII to the cloud.
+  1. Watch VaultDesk jump immediately to Step 3 with the **4-stage live Cloud progress bar** (`Verify App Check → Send Masked Text → Cloud Gemini Audit → Validate & Restore`) and live Cloud JSON stream (`gemini-3.5-flash-lite` on Spark Free Tier).
+  2. Show structured Risk Audit cards (`AI-Generated · IN_CLOUD`, `App Check: Active`, latency in ms).
+  3. Toggle **"Local Rehydration"** ON/OFF to restore original names locally inside browser memory without ever transmitting them.
 - **Narration**:
-  > "Now suppose we need deep multi-clause risk analysis beyond a small local context window. We restore the network, verify in the Payload Inspector that zero raw PII or image bytes are attached, and explicitly approve cloud escalation. Firebase AI Logic routes the compile-time branded `SanitizedPayload` to Cloud Gemini, protected by Firebase App Check and configured via Remote Config. The structured JSON response is validated with Zod and re-hydrated locally inside the browser."
+  > "Once approved, VaultDesk sends only the compile-time branded `SanitizedPayload` through Firebase AI Logic (`PREFER_IN_CLOUD`) protected by Firebase App Check and configured via Remote Config. The structured JSON audit streams live, passes Zod validation, and re-hydrates original names strictly inside your browser."
 
 ---
 
-## [1:45 – 2:20] Transparency, Compliance & Power User Features
-- **Visual**: Highlight AI output labels, non-advice disclaimer banner, Privacy Notice modal, Export Audit Report (JSON/Markdown), and **"Wipe Session"** button.
+## [1:55 – 2:30] Transparency, Compliance & Closing
+- **Visual**: Open **Privacy & AI Notice** (Swiss Editorial Privacy Charter), click **Export JSON / MD Report**, click **Wipe Session**, and flash `npm run verify` (`26/26` tests + strict TS + prod build + zero debug-token bundle audit) & GitHub Actions green CI.
 - **Narration**:
-  > "Every card clearly displays its `inferenceSource` and non-advice disclaimer. Users can export a machine-readable audit report with AI provenance metadata—or wipe all in-memory session state in one click, with zero server storage."
-
----
-
-## [2:20 – 2:35] Closing & Tech Summary
-- **Visual**: Quick architecture slide / `npm run verify` terminal output passing (`tsc --noEmit`, Vitest 0-byte leak tests, Vite build, static compliance audit).
-- **Narration**:
-  > "VaultDesk turns Firebase AI Logic hybrid inference into a verifiable privacy boundary on the Firebase Spark free tier. Built with strict TypeScript, Zod, and Google Antigravity. Thank you!"
+  > "Every output carries live `inferenceSource` telemetry and non-advice disclosures, exports clean provenance reports, and wipes completely from RAM in one click with zero server storage. VaultDesk turns Firebase AI Logic hybrid inference into a verifiable privacy boundary on the Firebase Spark free tier. Thank you!"
